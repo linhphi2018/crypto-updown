@@ -1,0 +1,397 @@
+"""
+Strategy Checker — "Test before you trade."
+
+Upload any bot's / signal group's BUY & SELL calls and see, after fees, whether they
+beat simply holding the coin, plus a luck test (could random timing have done as well?).
+
+Run:  streamlit run checker.py
+
+Paywall (optional): works fully free until you add [auth] and [stripe] to Streamlit secrets.
+See CHECKER_SETUP.md.
+"""
+from __future__ import annotations
+
+import io
+import math
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+import forecast as fc
+
+st.set_page_config(page_title="Strategy Checker — test before you trade", page_icon="🧪", layout="centered")
+
+PRICE_MONTHLY = "$15/month"
+FREE_DAYS = 90                      # free plan: test the last 90 days of signals
+MAX_DAYS = {"1h": 365, "6h": 730, "1d": 2000}
+PPY = {"1h": 24 * 365, "6h": 4 * 365, "1d": 365}
+BUY_WORDS = {"BUY", "LONG", "1", "+1", "ENTER", "OPEN LONG", "BULLISH", "UP"}
+SELL_WORDS = {"SELL", "SHORT", "-1", "OPEN SHORT", "BEARISH", "DOWN"}
+EXIT_WORDS = {"EXIT", "CLOSE", "FLAT", "CASH", "0", "TAKE PROFIT", "TP", "STOP", "SL", "STOP LOSS", "OUT"}
+
+
+# =============================================================== access / paywall
+def _secret(section):
+    try:
+        return st.secrets[section] if section in st.secrets else None
+    except Exception:  # no secrets file at all
+        return None
+
+
+def paywall_enabled() -> bool:
+    return _secret("auth") is not None and _secret("stripe") is not None
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def has_active_subscription(email: str) -> bool:
+    cfg = _secret("stripe")
+    if not cfg or not email:
+        return False
+    if email.lower() in [e.lower() for e in cfg.get("free_pro_emails", [])]:
+        return True  # you / friends / testers
+    import stripe
+    stripe.api_key = cfg["api_key"]
+    for cust in stripe.Customer.list(email=email, limit=10).auto_paging_iter():
+        for status in ("active", "trialing"):
+            if stripe.Subscription.list(customer=cust.id, status=status, limit=1).data:
+                return True
+    return False
+
+
+def access_panel() -> bool:
+    """Shows login/upgrade UI in the sidebar. Returns True if the user has Pro."""
+    with st.sidebar:
+        st.markdown("### 🧪 Strategy Checker")
+        if not paywall_enabled():
+            st.success("All Pro features are unlocked (free launch period).")
+            return True
+        user = st.user
+        if not user.get("is_logged_in", False):
+            st.write(f"**Free:** last {FREE_DAYS} days, verdict and chart.")
+            st.write(f"**Pro ({PRICE_MONTHLY}):** full history, luck test, trade list, CSV export.")
+            st.button("Log in with Google", on_click=st.login, type="primary")
+            return False
+        email = user.get("email", "")
+        st.caption(f"Signed in as {email}")
+        st.button("Log out", on_click=st.logout)
+        if has_active_subscription(email):
+            st.success("Pro plan active ✅")
+            return True
+        link = _secret("stripe").get("payment_link", "")
+        st.info(f"You're on the free plan. Upgrade to Pro for {PRICE_MONTHLY}.")
+        if link:
+            st.link_button("Upgrade to Pro", f"{link}?prefilled_email={email}", type="primary")
+        st.caption("Already paid? Refresh in a minute.")
+        return False
+
+
+# ================================================================ signal parsing
+def to_product(sym: str) -> str:
+    s = str(sym).upper().replace("/", "-").replace("USDT", "USD").strip()
+    if "-" not in s:
+        s = f"{s.replace('USD', '')}-USD" if s.endswith("USD") and len(s) > 3 else f"{s}-USD"
+    return s
+
+
+def parse_signals(raw: pd.DataFrame, sell_means: str) -> tuple[pd.DataFrame, list[str]]:
+    """Returns DataFrame[time, pos, (coin)] and a list of warnings."""
+    warn = []
+    df = raw.copy()
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    tcol = next((c for c in ("time", "date", "datetime", "timestamp", "time_utc") if c in df.columns), None)
+    scol = next((c for c in ("signal", "action", "side", "position", "call") if c in df.columns), None)
+    if not tcol or not scol:
+        raise ValueError("The file needs a time column (time/date) and a signal column (signal/action/side). "
+                         "Download the template to see the format.")
+    t = pd.to_datetime(df[tcol], utc=True, errors="coerce")
+    if t.isna().all():
+        raise ValueError(f"Couldn't read the dates in column '{tcol}'. Use a format like 2026-11-30 14:00.")
+    if t.isna().any():
+        warn.append(f"Skipped {int(t.isna().sum())} rows with unreadable dates.")
+    sell_val = -1.0 if sell_means == "short" else 0.0
+
+    def conv(v):
+        if pd.isna(v):
+            return np.nan
+        s = str(v).strip().upper()
+        if s in ("", "HOLD", "WAIT", "NONE", "NAN"):
+            return np.nan
+        if s in BUY_WORDS:
+            return 1.0
+        if s in SELL_WORDS:
+            return sell_val
+        if s in EXIT_WORDS:
+            return 0.0
+        try:
+            x = float(s)
+            return float(np.sign(x)) if x != 0 else 0.0
+        except ValueError:
+            return "BAD"
+
+    pos = df[scol].map(conv)
+    bad = (pos == "BAD").sum()
+    if bad:
+        warn.append(f"Ignored {int(bad)} rows with unknown signals (use BUY, SELL, EXIT or HOLD).")
+    out = pd.DataFrame({"time": t, "pos": pd.to_numeric(pos.where(pos != "BAD"), errors="coerce")})
+    ccol = next((c for c in ("coin", "symbol", "ticker", "pair", "asset") if c in df.columns), None)
+    if ccol:
+        out["coin"] = df[ccol].map(to_product)
+    out = out.dropna(subset=["time"]).sort_values("time")
+    if out["pos"].notna().sum() == 0:
+        raise ValueError("No BUY/SELL/EXIT signals found in the file.")
+    return out, warn
+
+
+def guess_timeframe(times: pd.Series) -> str:
+    gaps = times.sort_values().diff().dropna().dt.total_seconds()
+    gaps = gaps[gaps > 0]
+    if gaps.empty:
+        return "1d"
+    med = gaps.median()
+    return "1h" if med < 6 * 3600 else ("6h" if med < 86400 else "1d")
+
+
+# ==================================================================== evaluation
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=20)
+def get_prices(product: str, tf: str, days: int) -> pd.DataFrame:
+    return fc.fetch_coinbase(product, fc.TIMEFRAMES[tf], days)
+
+
+def build_positions(sig: pd.DataFrame, bars: pd.DatetimeIndex, g: int) -> pd.Series:
+    """Signal at time s -> position starts at the close of the candle containing s (no peeking ahead)."""
+    s = sig.dropna(subset=["pos"]).copy()
+    s["bar"] = s["time"].dt.floor(pd.Timedelta(seconds=g))
+    last = s.groupby("bar")["pos"].last()
+    pos = last.reindex(bars.union(last.index)).ffill().reindex(bars)
+    return pos.fillna(0.0)
+
+
+def equity_stats(net: pd.Series, pos: pd.Series, ppy: int, fee_rate: float) -> dict:
+    eq = (1 + net).cumprod()
+    turnover = pos.diff().abs().fillna(pos.abs())
+    years = max(len(net) / ppy, 1e-9)
+    total = eq.iloc[-1] - 1
+    std = net.std()
+    return {
+        "Total return": total,
+        "Per year": (1 + total) ** (1 / years) - 1 if total > -1 else -1.0,
+        "Max drawdown": (eq / eq.cummax() - 1).min(),
+        "Sharpe": net.mean() / std * math.sqrt(ppy) if std > 0 else 0.0,
+        "Trades": int((turnover > 0).sum()),
+        "Time in market": float((pos != 0).mean()),
+        "Fees paid (per $1,000)": float((turnover * fee_rate * eq.shift().fillna(1)).sum() * 1000),
+    }
+
+
+def trade_list(pos: pd.Series, net: pd.Series, close: pd.Series) -> pd.DataFrame:
+    rows, start = [], None
+    vals = pos.values
+    for i in range(len(vals) + 1):
+        cur = vals[i] if i < len(vals) else 0.0
+        prev = vals[i - 1] if i > 0 else 0.0
+        if cur != prev:
+            if start is not None and prev != 0:
+                seg = net.iloc[start:i]
+                rows.append({"Side": "Long" if prev > 0 else "Short", "Entry": pos.index[start],
+                             "Exit": pos.index[i] if i < len(vals) else "still open",
+                             "Entry price": close.iloc[start], "Return": (1 + seg).prod() - 1,
+                             "Bars held": i - start})
+            start = i if cur != 0 else None
+    return pd.DataFrame(rows)
+
+
+def luck_test(pos: np.ndarray, fwd: np.ndarray, fee_rate: float, strat_ret: float, n: int = 500,
+              seed: int = 1) -> tuple[float, np.ndarray]:
+    """Shift the same pattern of trades to random start points in time. If many random shifts do as well,
+    the result is probably luck, not skill."""
+    rng = np.random.default_rng(seed)
+    L = len(pos)
+    if L < 30:
+        return float("nan"), np.array([])
+    shifts = rng.integers(max(1, L // 20), L - max(1, L // 20), size=n)
+    out = np.empty(n)
+    for k, sft in enumerate(shifts):
+        p = np.roll(pos, sft)
+        turn = np.abs(np.diff(p, prepend=0.0))
+        out[k] = np.prod(1 + p * fwd - turn * fee_rate) - 1
+    return float((out >= strat_ret).mean()), out
+
+
+def verdict(strat: dict, hold: dict, p_luck: float, n_trades: int):
+    beat = strat["Total return"] > hold["Total return"]
+    if n_trades < 10:
+        return "🟡", "Not enough trades to judge", (
+            f"Only {n_trades} trades. Results this small can easily be luck. Test more history.")
+    if not beat:
+        return "❌", "Did NOT beat just holding", (
+            "After fees, you would have done better simply buying and holding the coin.")
+    if not np.isnan(p_luck) and p_luck < 0.05:
+        return "✅", "Beat holding — and unlikely to be luck", (
+            f"Only {p_luck:.0%} of random-timing versions did as well. Still: past results don't guarantee "
+            "future ones.")
+    return "🟡", "Beat holding — but could be luck", (
+        f"{p_luck:.0%} of random-timing versions did just as well, so this may not be real skill.")
+
+
+# ===================================================================== examples
+def template_csv() -> bytes:
+    t = pd.date_range("2026-01-05", periods=8, freq="7D", tz="UTC")
+    return pd.DataFrame({"time": t.strftime("%Y-%m-%d %H:%M"), "coin": "BTC",
+                         "signal": ["BUY", "HOLD", "SELL", "BUY", "HOLD", "HOLD", "EXIT", "BUY"]}).to_csv(
+        index=False).encode()
+
+
+def example_signals(product="BTC-USD") -> pd.DataFrame:
+    """A classic moving-average crossover (20/50 day) — the kind of thing signal groups sell."""
+    px = get_prices(product, "1d", 730)
+    fast, slow = px["close"].rolling(20).mean(), px["close"].rolling(50).mean()
+    state = (fast > slow).astype(int).where(slow.notna())
+    change = state.diff().fillna(0) != 0
+    sig = np.where(state[change] == 1, "BUY", "SELL")
+    return pd.DataFrame({"time": state[change].index, "coin": product.split("-")[0], "signal": sig})
+
+
+# ============================================================================ UI
+pro = access_panel()
+
+st.title("🧪 Strategy Checker")
+st.markdown("#### Test before you trade.")
+st.write("Paying for a trading bot or a signal group? Upload its BUY/SELL calls and see, **after fees**, "
+         "whether it actually beat simply holding the coin, and whether the result could just be luck.")
+
+src = st.radio("Signals", ["Upload a CSV file", "Paste signals", "Try an example (20/50-day moving average on Bitcoin)"],
+               horizontal=False)
+raw = None
+if src == "Upload a CSV file":
+    c1, c2 = st.columns([3, 2])
+    up = c1.file_uploader("CSV with columns: time, signal (and optionally coin)", type=["csv"])
+    c2.download_button("Download template", template_csv(), "signals_template.csv", "text/csv")
+    if up is not None:
+        raw = pd.read_csv(up, nrows=50000)
+elif src == "Paste signals":
+    txt = st.text_area("One per line: time, coin, signal", height=150,
+                       placeholder="time,coin,signal\n2026-06-01 09:00,BTC,BUY\n2026-06-04 15:00,BTC,SELL")
+    if txt.strip():
+        raw = pd.read_csv(io.StringIO(txt.strip()))
+else:
+    st.caption("A popular 'free' strategy: buy when the 20-day average crosses above the 50-day average, "
+               "sell when it crosses below.")
+
+with st.expander("⚙️ Settings"):
+    fee_pct = st.number_input("Fee + slippage per trade (%)", 0.0, 2.0, 0.40, 0.05,
+                              help="Kraken ≈ 0.25–0.4%, Coinbase retail ≈ 0.6%, plus slippage.")
+    sell_means = st.radio("A SELL signal means…", ["exit to cash", "short"], horizontal=True,
+                          help="Most spot traders can only sell what they own (exit to cash).")
+    tf_choice = st.selectbox("Candle size", ["Auto-detect", "1h", "6h", "1d"])
+
+run = st.button("Check this strategy", type="primary")
+if not run:
+    st.stop()
+
+# ------------------------------------------------------------------- run
+try:
+    with st.spinner("Downloading prices and testing..."):
+        if src.startswith("Try"):
+            raw = example_signals()
+        if raw is None or raw.empty:
+            st.warning("Add some signals first.")
+            st.stop()
+        sig, warns = parse_signals(raw, "short" if sell_means == "short" else "exit")
+        if "coin" in sig.columns and sig["coin"].nunique() > 1:
+            coin = st.session_state.get("coin_pick") or sig["coin"].mode()[0]
+            warns.append(f"Your file has several coins; testing {coin}. (One coin per test.)")
+            sig = sig[sig["coin"] == coin]
+        product = sig["coin"].iloc[0] if "coin" in sig.columns else "BTC-USD"
+        tf = guess_timeframe(sig["time"]) if tf_choice == "Auto-detect" else tf_choice
+        g = fc.TIMEFRAMES[tf]
+
+        now = pd.Timestamp.now(tz="UTC")
+        first = sig["time"].min()
+        if not pro and first < now - pd.Timedelta(days=FREE_DAYS):
+            warns.append(f"Free plan: only the last {FREE_DAYS} days are tested. Pro tests the full history.")
+            first = now - pd.Timedelta(days=FREE_DAYS)
+        days = int(min(MAX_DAYS[tf], (now - first).days + 3))
+        if (now - sig["time"].min()).days + 3 > MAX_DAYS[tf]:
+            warns.append(f"Using the most recent {MAX_DAYS[tf]} days for {tf} candles.")
+        px = get_prices(product, tf, days)
+
+        bars = px.index[px.index >= first.floor(pd.Timedelta(seconds=g))]
+        pos_all = build_positions(sig, px.index, g)
+        pos = pos_all.reindex(bars)
+        fwd = px["close"].pct_change().shift(-1).reindex(bars)
+        pos, fwd = pos.iloc[:-1], fwd.iloc[:-1]          # last bar has no next-bar return yet
+        if len(pos) < 5:
+            raise ValueError("Not enough price history after your first signal to test.")
+        fee = fee_pct / 100
+        turn = pos.diff().abs().fillna(pos.abs())
+        net = pos * fwd - turn * fee
+        hold_pos = pd.Series(1.0, index=pos.index)
+        hold_net = fwd - hold_pos.diff().abs().fillna(1.0) * fee
+
+        s_stats = equity_stats(net, pos, PPY[tf], fee)
+        h_stats = equity_stats(hold_net, hold_pos, PPY[tf], fee)
+        p_luck, rand = luck_test(pos.values, fwd.values, fee, s_stats["Total return"])
+except Exception as e:
+    st.error(f"Couldn't run the test: {e}")
+    st.stop()
+
+for w in warns:
+    st.info(w)
+
+# ------------------------------------------------------------------ results
+icon, title, detail = verdict(s_stats, h_stats, p_luck if pro else float("nan"), s_stats["Trades"])
+if not pro and icon == "✅":
+    icon, title, detail = "🟡", "Beat holding", "Upgrade to Pro to run the luck test and see if it's real skill."
+st.markdown(f"## {icon} {title}")
+st.write(detail)
+st.caption(f"{product} · {tf} candles · {pos.index[0]:%Y-%m-%d} → {pos.index[-1]:%Y-%m-%d} · "
+           f"fees {fee_pct:.2f}% per trade · SELL = {sell_means}")
+
+a, b, c = st.columns(3)
+a.metric("$1,000 following signals", f"${1000 * (1 + s_stats['Total return']):,.0f}")
+b.metric("$1,000 just holding", f"${1000 * (1 + h_stats['Total return']):,.0f}")
+c.metric("Trades", f"{s_stats['Trades']:,}")
+
+st.line_chart(pd.DataFrame({"Following signals": (1 + net).cumprod() * 1000,
+                            f"Just holding {product.split('-')[0]}": (1 + hold_net).cumprod() * 1000}))
+
+table = pd.DataFrame({"Signals": s_stats, "Just holding": h_stats})
+fmt = {"Total return": "{:.1%}", "Per year": "{:.1%}", "Max drawdown": "{:.1%}", "Sharpe": "{:.2f}",
+       "Trades": "{:,.0f}", "Time in market": "{:.0%}", "Fees paid (per $1,000)": "${:,.0f}"}
+st.dataframe(table.T.style.format(fmt), width="stretch")
+
+st.subheader("🎲 Luck test")
+if pro:
+    if np.isnan(p_luck):
+        st.write("Not enough data for the luck test.")
+    else:
+        st.write(f"We moved the same trades to **500 random dates**. **{p_luck:.0%}** of those random versions "
+                 f"did as well or better. Under 5% suggests real skill; above 20% suggests luck.")
+        hist = pd.Series(rand).clip(-1, 5)
+        counts, edges = np.histogram(hist, bins=30)
+        st.bar_chart(pd.DataFrame({"random versions": counts},
+                                  index=[f"{(edges[i] + edges[i + 1]) / 2:+.0%}" for i in range(len(counts))]))
+        st.caption(f"Your strategy's return: {s_stats['Total return']:+.1%}")
+else:
+    st.info(f"🔒 Pro feature. See whether the result is skill or luck. {PRICE_MONTHLY}.")
+
+st.subheader("📒 Trades")
+trades = trade_list(pos, net, px["close"].reindex(pos.index))
+if pro:
+    if trades.empty:
+        st.write("No completed trades.")
+    else:
+        wins = (trades["Return"] > 0).mean()
+        st.write(f"{len(trades)} trades · {wins:.0%} winners · average {trades['Return'].mean():+.2%} per trade")
+        st.dataframe(trades.style.format({"Return": "{:+.2%}", "Entry price": "${:,.4g}"}), width="stretch")
+        st.download_button("Download results (CSV)", pd.DataFrame(
+            {"position": pos, "bar_return": fwd, "strategy_net": net, "hold_net": hold_net}).to_csv().encode(),
+            "strategy_check.csv", "text/csv")
+else:
+    st.info("🔒 Pro feature: every trade with its result, plus CSV export.")
+
+st.divider()
+st.caption("How it works: each signal takes effect at the close of the candle it falls in (no peeking ahead). "
+           "Prices from Coinbase. Fees are charged on every position change. Educational tool, not financial advice. "
+           "We don't recommend any strategy, bot or signal provider.")
