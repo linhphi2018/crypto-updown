@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strategy Checker — Test before you trade</title>
+<meta name="description" content="Upload any trading bot's or signal group's BUY/SELL calls and see, after fees, whether it beat simply holding the coin, and whether the result could be luck.">
+<meta property="og:title" content="Strategy Checker — Test before you trade">
+<meta property="og:description" content="Did that bot or signal group actually beat holding, after fees? Find out in a minute.">
+<style>
+  :root { --ink:#16181d; --muted:#5b6170; --line:#e6e8ee; --bg:#fafbfc; --accent:#c8374b; --good:#16803c; --warn:#b7791f; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:#fff; line-height:1.55; }
+  a { color:var(--accent); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
+  header { border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; justify-content:space-between; align-items:center; height:64px; }
+  .logo { font-weight:700; font-size:18px; text-decoration:none; color:var(--ink); }
+  nav a { margin-left:22px; color:var(--muted); text-decoration:none; font-size:15px; }
+  .btn { display:inline-block; background:var(--accent); color:#fff !important; text-decoration:none; padding:13px 22px; border-radius:10px; font-weight:600; }
+  .btn.ghost { background:#fff; color:var(--ink) !important; border:1px solid var(--line); }
+  .hero { padding: 84px 0 60px; }
+  .hero h1 { font-size: clamp(34px, 5vw, 54px); line-height:1.08; margin:0 0 18px; letter-spacing:-0.02em; max-width: 760px; }
+  .hero p.lead { font-size: 20px; color:var(--muted); max-width: 640px; margin:0 0 30px; }
+  .hero .ctas a { margin: 0 10px 10px 0; }
+  .small { font-size:14px; color:var(--muted); }
+  section { padding: 64px 0; border-top:1px solid var(--line); }
+  h2 { font-size: 30px; margin:0 0 10px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); margin:0 0 34px; max-width:640px; }
+  .grid3 { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px,1fr)); gap:18px; }
+  .card { border:1px solid var(--line); border-radius:14px; padding:22px; background:#fff; }
+  .card h3 { margin:6px 0 8px; font-size:18px; }
+  .num { display:inline-flex; width:30px; height:30px; border-radius:50%; background:var(--bg); border:1px solid var(--line); align-items:center; justify-content:center; font-weight:700; font-size:14px; }
+  .verdicts .card { border-left-width:5px; }
+  .v-good { border-left-color: var(--good) !important; } .v-warn { border-left-color: var(--warn) !important; } .v-bad { border-left-color: var(--bad) !important; }
+  .example { background:var(--bg); border:1px solid var(--line); border-radius:16px; padding:28px; }
+  .example .big { display:flex; gap:34px; flex-wrap:wrap; margin:18px 0; }
+  .example .big div span { display:block; font-size:13px; color:var(--muted); }
+  .example .big div b { font-size:34px; }
+  .pricing { display:grid; grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); gap:20px; }
+  .plan { border:1px solid var(--line); border-radius:16px; padding:28px; }
+  .plan.pro { border:2px solid var(--accent); }
+  .plan .price { font-size:40px; font-weight:700; margin:6px 0 4px; }
+  .plan ul { padding-left:20px; margin:16px 0 24px; }
+  .plan li { margin:6px 0; }
+  details { border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:10px; }
+  summary { cursor:pointer; font-weight:600; }
+  details p { margin:10px 0 0; color:var(--muted); }
+  .disclaimer { background:#fff8eb; border:1px solid #f3dfb6; border-radius:12px; padding:18px 20px; font-size:14px; color:#6b5520; }
+  @media (max-width: 600px) { nav { display:none; } .hero { padding-top:48px; } }
+  footer { border-top:1px solid var(--line); padding:30px 0 50px; font-size:14px; color:var(--muted); }
+  footer a { color:var(--muted); margin-right:18px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="logo" href="./">🧪 Strategy Checker</a>
+    <nav>
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <h1>Did that trading bot actually beat just holding?</h1>
+    <p class="lead">Upload any bot's or signal group's BUY/SELL calls. In about a minute you'll see, after fees, whether following them beat simply holding the coin, and whether the result could just be luck.</p>
+    <div class="ctas">
+      <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Check a strategy free →</a>
+      <a class="btn ghost" href="#example">See an example</a>
+    </div>
+    <p class="small">No sign-up needed for the free check. Bitcoin, Ethereum, XRP, Solana and other Coinbase-listed coins.</p>
+  </div>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <p class="sub">Most bots and signal groups show you their best trades. We test all of them.</p>
+      <div class="grid3">
+        <div class="card"><span class="num">1</span><h3>Upload the signals</h3><p>A simple CSV or pasted list: date, coin, BUY / SELL / EXIT. A free template is included.</p></div>
+        <div class="card"><span class="num">2</span><h3>We replay every trade</h3><p>Real Coinbase prices, real fees on every trade, and no "peeking ahead": each signal only counts after it was given.</p></div>
+        <div class="card"><span class="num">3</span><h3>Get a plain-English verdict</h3><p>$1,000 following the signals vs. $1,000 just holding, plus a luck test against 500 random-timing versions.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Three possible answers</h2>
+      <p class="sub">No hype, just what the numbers say.</p>
+      <div class="grid3 verdicts">
+        <div class="card v-good"><h3>✅ Beat holding, unlikely luck</h3><p>Fewer than 5% of random-timing versions did as well. Rare, and worth a closer look.</p></div>
+        <div class="card v-warn"><h3>🟡 Beat holding, could be luck</h3><p>It won, but random timing often did just as well. Be careful paying for it.</p></div>
+        <div class="card v-bad"><h3>❌ Didn't beat holding</h3><p>After fees, you would have done better simply buying and holding the coin.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="example">
+    <div class="wrap">
+      <h2>Example: the popular 20/50-day moving average on Bitcoin</h2>
+      <p class="sub">Buy when the 20-day average crosses above the 50-day average, sell when it crosses below. Tested Jan 2025 → Nov 2026 with 0.40% fees per trade.</p>
+      <div class="example">
+        <div style="font-size:22px;font-weight:700">🟡 Beat holding, but could be luck</div>
+        <div class="big">
+          <div><span>$1,000 following signals</span><b>$994</b></div>
+          <div><span>$1,000 just holding BTC</span><b>$559</b></div>
+          <div><span>Trades</span><b>18</b></div>
+          <div><span>Random versions that did as well</span><b>9%</b></div>
+        </div>
+        <p style="margin:0">It protected money during Bitcoin's 44% drop by moving to cash, but 9% of random-timing versions matched it. So it's promising, not proven. <a href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Run it yourself →</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <div class="wrap">
+      <h2>Pricing</h2>
+      <p class="sub">Start free. Upgrade when you want the full picture.</p>
+      <div class="pricing">
+        <div class="plan">
+          <h3>Free</h3>
+          <div class="price">$0</div>
+          <ul>
+            <li>Last 90 days of signals</li>
+            <li>Verdict and $1,000 comparison</li>
+            <li>Chart vs. buy-and-hold</li>
+          </ul>
+          <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Start free</a>
+        </div>
+        <div class="plan pro">
+          <h3>Pro</h3>
+          <div class="price">$15<span style="font-size:16px;font-weight:400;color:var(--muted)"> / month</span></div>
+          <ul>
+            <li>Full signal history (up to ~5 years daily)</li>
+            <li>🎲 Luck test: skill or chance?</li>
+            <li>Every trade with its result</li>
+            <li>CSV export of the full results</li>
+            <li>Cancel anytime</li>
+          </ul>
+          <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Log in and upgrade</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <h2>Questions</h2>
+      <details><summary>What file format do I need?</summary><p>A CSV with a time column and a signal column (BUY, SELL, EXIT or HOLD). An optional coin column (BTC, ETH, XRP…) works too. Download the template in the app, or just paste your signals.</p></details>
+      <details><summary>Where do the prices come from?</summary><p>Public Coinbase market data, using hourly, 6-hour or daily candles depending on how often the signals trade.</p></details>
+      <details><summary>Do you store my signals?</summary><p>No. Your signals are processed to produce the report and aren't saved after your session ends. See the <a href="privacy.html">Privacy Policy</a>.</p></details>
+      <details><summary>Will this tell me which strategy to buy?</summary><p>No. Strategy Checker only measures how a set of signals would have performed in the past. It doesn't recommend any strategy, bot, signal provider or trade.</p></details>
+      <details><summary>How do I cancel Pro?</summary><p>Use the "Manage subscription" link in your Stripe receipt email, or contact us. You keep Pro until the end of the paid month.</p></details>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="disclaimer"><b>Important:</b> Strategy Checker is an educational analysis tool. It is not investment advice and does not recommend buying or selling anything. Results show hypothetical past performance with simplified assumptions; real trading results will differ, and past performance does not guarantee future results. Crypto assets are highly volatile and you can lose money.</div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="terms.html">Terms of Use</a>
+    <a href="privacy.html">Privacy Policy</a>
+    <a href="mailto:linhphi2018@gmail.com">Contact</a>
+    <div style="margin-top:12px">© 2026 Linh Phi. Prices from Coinbase public market data.</div>
+  </div>
+</footer>
+</body>
+</html>
