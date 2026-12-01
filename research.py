@@ -316,6 +316,9 @@ def position_size(get_prices):
 # ---------------------------------------------------------------- router
 TOOLS = ["🧪 Strategy Checker", "📈 Coin snapshot", "🚦 Indicator signals", "📊 Compare coins",
          "💰 DCA vs. lump sum", "🧮 Position size"]
+# Links from the website: strategy-checker.streamlit.app/?tool=signals
+TOOL_SLUGS = {"checker": TOOLS[0], "snapshot": TOOLS[1], "signals": TOOLS[2], "compare": TOOLS[3],
+              "dca": TOOLS[4], "position": TOOLS[5]}
 
 
 def render(tool: str, get_prices, fear_greed):

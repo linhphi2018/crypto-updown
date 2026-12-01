@@ -19,7 +19,7 @@
   nav a { margin-left:22px; color:var(--muted); text-decoration:none; font-size:15px; }
   .btn { display:inline-block; background:var(--accent); color:#fff !important; text-decoration:none; padding:13px 22px; border-radius:10px; font-weight:600; }
   .btn.ghost { background:#fff; color:var(--ink) !important; border:1px solid var(--line); }
-  .hero { padding: 84px 0 60px; }
+  .hero { padding: 84px 22px 60px; }
   .hero h1 { font-size: clamp(34px, 5vw, 54px); line-height:1.08; margin:0 0 18px; letter-spacing:-0.02em; max-width: 760px; }
   .hero p.lead { font-size: 20px; color:var(--muted); max-width: 640px; margin:0 0 30px; }
   .hero .ctas a { margin: 0 10px 10px 0; }
@@ -31,6 +31,10 @@
   .card { border:1px solid var(--line); border-radius:14px; padding:22px; background:#fff; }
   .card h3 { margin:6px 0 8px; font-size:18px; }
   .num { display:inline-flex; width:30px; height:30px; border-radius:50%; background:var(--bg); border:1px solid var(--line); align-items:center; justify-content:center; font-weight:700; font-size:14px; }
+  .tools-grid { grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); }
+  a.tool { text-decoration:none; color:inherit; display:block; transition:border-color .15s, transform .15s; }
+  a.tool:hover { border-color:#c8374b; transform:translateY(-2px); }
+  a.tool span { color:#c8374b; font-weight:600; font-size:14px; }
   .verdicts .card { border-left-width:5px; }
   .v-good { border-left-color: var(--good) !important; } .v-warn { border-left-color: var(--warn) !important; } .v-bad { border-left-color: var(--bad) !important; }
   .example { background:var(--bg); border:1px solid var(--line); border-radius:16px; padding:28px; }
@@ -47,7 +51,7 @@
   summary { cursor:pointer; font-weight:600; }
   details p { margin:10px 0 0; color:var(--muted); }
   .disclaimer { background:#fff8eb; border:1px solid #f3dfb6; border-radius:12px; padding:18px 20px; font-size:14px; color:#6b5520; }
-  @media (max-width: 600px) { nav { display:none; } .hero { padding-top:48px; } }
+  @media (max-width: 600px) { nav { display:none; } .hero { padding-top:48px; } #sc-bot { right:16px; bottom:86px; height:70vh; } }
   footer { border-top:1px solid var(--line); padding:30px 0 50px; font-size:14px; color:var(--muted); }
   footer a { color:var(--muted); margin-right:18px; }
 </style>
@@ -59,6 +63,7 @@
     <a class="logo" href="./">🧪 Strategy Checker</a>
     <nav>
       <a href="#how">How it works</a>
+      <a href="#tools">Research tools</a>
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
     </nav>
@@ -73,7 +78,7 @@
       <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Check a strategy free →</a>
       <a class="btn ghost" href="#example">See an example</a>
     </div>
-    <p class="small">No sign-up needed for the free check. Bitcoin, Ethereum, XRP, Solana and other Coinbase-listed coins.</p>
+    <p class="small">No sign-up needed for the free check or the research tools. Bitcoin, Ethereum, XRP, Solana and other Coinbase-listed coins.</p>
   </div>
 
   <section id="how">
@@ -84,6 +89,22 @@
         <div class="card"><span class="num">1</span><h3>Upload the signals</h3><p>A simple CSV or pasted list: date, coin, BUY / SELL / EXIT. A free template is included.</p></div>
         <div class="card"><span class="num">2</span><h3>We replay every trade</h3><p>Real Coinbase prices, real fees on every trade, and no "peeking ahead": each signal only counts after it was given.</p></div>
         <div class="card"><span class="num">3</span><h3>Get a plain-English verdict</h3><p>$1,000 following the signals vs. $1,000 just holding, plus a luck test against 500 random-timing versions.</p></div>
+      </div>
+    </div>
+  </section>
+
+
+  <section id="tools">
+    <div class="wrap">
+      <h2>Free research tools</h2>
+      <p class="sub">Look before you leap. Each tool shows facts and history, and leaves the decision to you.</p>
+      <div class="grid3 tools-grid">
+        <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=snapshot" target="_blank" rel="noopener"><h3>📈 Coin snapshot</h3><p>Price, 7-day, 30-day and 1-year change, volatility, biggest drop, Fear &amp; Greed, and 50/200-day trend lines.</p><span>Open →</span></a>
+        <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=signals" target="_blank" rel="noopener"><h3>🚦 Indicator signals</h3><p>What RSI, moving averages, the golden cross and MACD say now, and whether following each one actually beat holding over 2 years.</p><span>Open →</span></a>
+        <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=compare" target="_blank" rel="noopener"><h3>📊 Compare coins</h3><p>2–5 coins side by side: growth of $1,000, swings, biggest drops, and how closely they move together.</p><span>Open →</span></a>
+        <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=dca" target="_blank" rel="noopener"><h3>💰 DCA vs. lump sum</h3><p>What buying a fixed amount every week or month would be worth today, compared with buying all at once.</p><span>Open →</span></a>
+        <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=position" target="_blank" rel="noopener"><h3>🧮 Position size</h3><p>How much to buy so a stop-loss risks only 1% (or whatever you choose) of your account, fees included.</p><span>Open →</span></a>
+        <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=checker" target="_blank" rel="noopener"><h3>🧪 Strategy Checker</h3><p>Paste any bot's or signal group's calls and see if they beat holding after fees, plus the luck test.</p><span>Open →</span></a>
       </div>
     </div>
   </section>
@@ -129,6 +150,7 @@
             <li>Last 30 days of signals</li>
             <li>Verdict and $1,000 comparison</li>
             <li>Chart vs. buy-and-hold</li>
+            <li>All 5 research tools</li>
           </ul>
           <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Start free</a>
         </div>
@@ -176,6 +198,7 @@
       <details><summary>What file format do I need?</summary><p>A CSV with a time column and a signal column (BUY, SELL, EXIT or HOLD). An optional coin column (BTC, ETH, XRP…) works too. Download the template in the app, or just paste your signals.</p></details>
       <details><summary>Where do the prices come from?</summary><p>Public Coinbase market data, using hourly, 6-hour or daily candles depending on how often the signals trade.</p></details>
       <details><summary>Do you store my signals?</summary><p>No. Your signals are processed to produce the report and aren't saved after your session ends. See the <a href="privacy.html">Privacy Policy</a>.</p></details>
+      <details><summary>Are the research tools free?</summary><p>Yes, all five are free on every plan, with no sign-up. They show prices, risk and history; they don't tell you what to buy or sell.</p></details>
       <details><summary>Will this tell me which strategy to buy?</summary><p>No. Strategy Checker only measures how a set of signals would have performed in the past. It doesn't recommend any strategy, bot, signal provider or trade.</p></details>
       <details><summary>How do I cancel or switch plans?</summary><p>Use the "Manage subscription" link in your Stripe receipt email, or contact us. You keep your plan until the end of the paid month. To upgrade, choose the new plan in the app, then cancel the old one from your Stripe receipt so you aren't charged twice.</p></details>
     </div>
@@ -196,5 +219,126 @@
     <div style="margin-top:12px">© 2026 Linh Phi. Prices from Coinbase public market data.</div>
   </div>
 </footer>
+
+<!-- ============ Strategy Checker help bot (no AI service, no API key) ============ -->
+<style>
+  #sc-bot-btn { position:fixed; right:20px; bottom:20px; width:58px; height:58px; border-radius:50%; border:none;
+    background:#c8374b; color:#fff; font-size:26px; cursor:pointer; box-shadow:0 6px 20px rgba(0,0,0,.18); z-index:9999; }
+  #sc-bot { position:fixed; right:20px; bottom:90px; width:360px; max-width:calc(100vw - 32px); height:520px;
+    max-height:calc(100vh - 120px); background:#fff; border:1px solid #e6e8ee; border-radius:16px;
+    box-shadow:0 12px 40px rgba(0,0,0,.18); display:none; flex-direction:column; overflow:hidden; z-index:9999;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  #sc-bot.open { display:flex; }
+  #sc-bot header { background:#16181d; color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; height:auto; border:none; }
+  #sc-bot header b { font-size:15px; } #sc-bot header span { font-size:12px; opacity:.75; display:block; }
+  #sc-bot header button { background:none; border:none; color:#fff; font-size:20px; cursor:pointer; }
+  #sc-msgs { flex:1; overflow-y:auto; padding:14px; background:#fafbfc; }
+  .sc-m { max-width:85%; padding:10px 12px; border-radius:12px; margin:6px 0; font-size:14px; line-height:1.45; white-space:pre-line; }
+  .sc-bot-m { background:#fff; border:1px solid #e6e8ee; }
+  .sc-user-m { background:#c8374b; color:#fff; margin-left:auto; }
+  .sc-m a { color:#c8374b; } .sc-user-m a { color:#fff; }
+  #sc-chips { padding:8px 10px 0; display:flex; flex-wrap:wrap; gap:6px; background:#fff; border-top:1px solid #e6e8ee; }
+  #sc-chips button { border:1px solid #e6e8ee; background:#fff; border-radius:16px; padding:5px 10px; font-size:12.5px; cursor:pointer; }
+  #sc-chips button:hover { border-color:#c8374b; color:#c8374b; }
+  #sc-form { display:flex; gap:8px; padding:10px; background:#fff; }
+  #sc-input { flex:1; border:1px solid #e6e8ee; border-radius:10px; padding:10px; font-size:14px; }
+  #sc-form button { background:#c8374b; color:#fff; border:none; border-radius:10px; padding:0 14px; font-weight:600; cursor:pointer; }
+  #sc-note { font-size:11px; color:#5b6170; padding:0 12px 10px; background:#fff; }
+</style>
+
+<button id="sc-bot-btn" aria-label="Ask a question">💬</button>
+<div id="sc-bot" role="dialog" aria-label="Strategy Checker help">
+  <header><div><b>🧪 Strategy Checker help</b><span>Instant answers to common questions</span></div>
+    <button id="sc-close" aria-label="Close">×</button></header>
+  <div id="sc-msgs"></div>
+  <div id="sc-chips"></div>
+  <form id="sc-form"><input id="sc-input" placeholder="Type a question…" autocomplete="off"><button>Send</button></form>
+  <div id="sc-note">Automated answers. Not investment advice.</div>
+</div>
+
+<script>
+(function () {
+  var APP = "https://strategy-checker.streamlit.app";
+  var EMAIL = "linhphi2018@gmail.com";
+  var FAQ = [
+    { q: "What is Strategy Checker?", w: 0.5, k: ["what is", "what does", "about", "explain", "purpose"],
+      a: "Strategy Checker tests a trading bot's or signal group's BUY/SELL calls on past prices. You see, after fees, whether following them beat simply holding the coin, plus a luck test." },
+    { q: "How does it work?", k: ["how does", "how it work", "work", "steps", "use it", "start", "get started"],
+      a: "1. Upload or paste the signals (date, coin, BUY/SELL/EXIT).\n2. We replay every trade on real Coinbase prices, with fees.\n3. You get a verdict: $1,000 following the signals vs. $1,000 just holding.\n\nTry it: " + APP },
+    { q: "How much does it cost?", k: ["price", "pricing", "cost", "plan", "plans", "pay", "paid", "subscription", "how much", "$", "dollar", "free", "upgrade"],
+      a: "Free: last 30 days, verdict and chart.\nStarter $5/month: last 1 year + trade list.\nPlus $10/month: full history + trade list + CSV export.\nPro $15/month: everything, including the luck test.\n\nCancel anytime." },
+    { q: "What research tools are there?", k: ["tool", "tools", "research", "snapshot", "indicator", "indicators", "rsi", "macd", "golden cross", "moving average", "compare", "dca", "dollar cost", "lump sum", "position size", "stop loss", "stop-loss", "calculator", "buy signal", "sell signal", "chart"],
+      a: "Five free research tools, no sign-up:\n📈 Coin snapshot: price, trends, swings, Fear & Greed\n🚦 Indicator signals: what RSI/MACD/moving averages say now, and whether following them beat holding\n📊 Compare coins\n💰 DCA vs. lump sum\n🧮 Position size & risk\n\nOpen them: " + APP + "/?tool=snapshot\n\nThey show facts, not buy/sell advice." },
+    { q: "What is the luck test?", k: ["luck", "random", "skill", "chance", "significant", "p-value"],
+      a: "We move the same trades to 500 random dates. If many random versions do as well, the result is probably luck. Under 5% suggests real skill; above 20% suggests luck. It's included in the Pro plan." },
+    { q: "What file format do I need?", k: ["csv", "file", "format", "upload", "template", "columns", "paste", "excel"],
+      a: "A CSV with a time column and a signal column (BUY, SELL, EXIT or HOLD). A coin column (BTC, ETH, XRP…) is optional. You can also paste signals as text. Download the template in the app: " + APP },
+    { q: "Which coins are supported?", k: ["coin", "coins", "bitcoin", "btc", "eth", "ethereum", "xrp", "solana", "sol", "doge", "token", "crypto", "stock", "stocks"],
+      a: "Any coin traded in US dollars on Coinbase, e.g. Bitcoin, Ethereum, XRP, Solana, Dogecoin. Stocks aren't supported yet." },
+    { q: "Is this investment advice?", w: 3, k: ["should i", "what should", "will it go", "go up", "go down", "going up", "going down", "predict", "forecast", "advice", "recommend", "should i buy", "should i sell", "which bot", "best bot", "make money", "profit", "guarantee"],
+      a: "No. Strategy Checker only measures how a set of signals would have performed in the past. It doesn't recommend any strategy, bot, signal provider or trade, and past results don't guarantee future ones." },
+    { q: "Do you store my data?", k: ["data", "privacy", "store", "save", "secure", "security", "safe", "personal"],
+      a: "Your signals are processed to produce your report and aren't saved after your session. Payments are handled by Stripe, so we never see your full card number. Details: privacy.html" },
+    { q: "How do I sign up or log in?", k: ["sign up", "signup", "login", "log in", "account", "register", "google"],
+      a: "No sign-up is needed for the free check. For a paid plan, click \"Log in with Google\" in the app's sidebar, then choose a plan. Pay with the same email you log in with." },
+    { q: "How do I cancel?", k: ["cancel", "refund", "stop", "unsubscribe", "billing", "receipt", "charge"],
+      a: "Use the \"Manage subscription\" link in your Stripe receipt email, or email " + EMAIL + ". You keep your plan until the end of the month you paid for." },
+    { q: "I paid but don't see my plan", w: 2, k: ["paid but", "not upgraded", "still free", "plan not", "don't see", "doesnt show", "not showing", "upgrade not"],
+      a: "Refresh the app after a minute or two. Make sure you're logged in with the same email you paid with. Still stuck? Email " + EMAIL + " with your receipt." },
+    { q: "Contact a person", k: ["contact", "email", "human", "person", "support", "help", "talk", "phone"],
+      a: "Email " + EMAIL + " and we'll get back to you, usually within a day." }
+  ];
+  var CHIPS = [0, 3, 2, 1, 5, 7, 10, 12];
+
+  var box = document.getElementById("sc-bot"), msgs = document.getElementById("sc-msgs"),
+      chips = document.getElementById("sc-chips"), input = document.getElementById("sc-input");
+
+  function esc(s) { return s.replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+  function linkify(s) {
+    return esc(s).replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+                 .replace(/([\w.+-]+@[\w-]+\.[\w.]+)/g, '<a href="mailto:$1">$1</a>')
+                 .replace(/\b(privacy\.html|terms\.html)\b/g, '<a href="$1">$1</a>');
+  }
+  function say(text, who) {
+    var d = document.createElement("div");
+    d.className = "sc-m " + (who === "user" ? "sc-user-m" : "sc-bot-m");
+    d.innerHTML = who === "user" ? esc(text) : linkify(text);
+    msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+  }
+  function answer(text) {
+    var t = " " + text.toLowerCase() + " ", best = null, bestScore = 0;
+    FAQ.forEach(function (f) {
+      var s = 0;
+      f.k.forEach(function (k) { if (t.indexOf(k) !== -1) s += 2; });
+      s *= (f.w || 1);
+      if (s > bestScore) { bestScore = s; best = f; }
+    });
+    if (/^\s*(hi|hello|hey|hola|chao|xin chao)\b/.test(text.toLowerCase()) && bestScore === 0)
+      return "Hi! 👋 Ask me about pricing, how it works, file formats, privacy or cancelling.";
+    if (/thank/.test(t) && bestScore === 0) return "You're welcome! Anything else?";
+    return best ? best.a : "I'm not sure about that one. Email " + EMAIL + " and a person will help. You can also tap a question below.";
+  }
+  function ask(text) {
+    if (!text.trim()) return;
+    say(text, "user");
+    setTimeout(function () { say(answer(text), "bot"); }, 250);
+  }
+  CHIPS.forEach(function (i) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = FAQ[i].q;
+    b.onclick = function () { say(FAQ[i].q, "user"); setTimeout(function () { say(FAQ[i].a, "bot"); }, 250); };
+    chips.appendChild(b);
+  });
+  document.getElementById("sc-form").onsubmit = function (e) { e.preventDefault(); ask(input.value); input.value = ""; };
+  document.getElementById("sc-bot-btn").onclick = function () {
+    box.classList.toggle("open");
+    if (box.classList.contains("open")) {
+      if (!msgs.children.length) say("Hi! 👋 I can answer common questions about Strategy Checker. Tap one below or type your own.", "bot");
+      input.focus();
+    }
+  };
+  document.getElementById("sc-close").onclick = function () { box.classList.remove("open"); };
+})();
+</script>
+
 </body>
 </html>

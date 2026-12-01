@@ -298,7 +298,8 @@ def fear_greed():
     return fc.fetch_fear_greed()
 
 
-tool = st.segmented_control("Tools", research.TOOLS, default=research.TOOLS[0], label_visibility="collapsed",
+_linked = research.TOOL_SLUGS.get(str(st.query_params.get("tool", "")).lower(), research.TOOLS[0])
+tool = st.segmented_control("Tools", research.TOOLS, default=_linked, label_visibility="collapsed",
                             key="tool") or research.TOOLS[0]
 if tool != research.TOOLS[0]:
     research.render(tool, get_prices, fear_greed)
