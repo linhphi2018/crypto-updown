@@ -92,8 +92,35 @@ def synthetic_data(n: int = 6000, granularity: int = 3600, seed: int = 7) -> pd.
 
 
 # ----------------------------------------------------------------------- features
-def make_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
-    """Features use only information available at each bar's close. Target = next bar's log return."""
+FNG_URL = "https://api.alternative.me/fng/"
+
+
+def fetch_fear_greed() -> pd.Series | None:
+    """Crypto Fear & Greed Index (0 = extreme fear, 100 = extreme greed), daily, free. None if unavailable."""
+    try:
+        r = requests.get(FNG_URL, params={"limit": 0, "format": "json"}, timeout=20)
+        r.raise_for_status()
+        d = pd.DataFrame(r.json()["data"])
+        s = pd.Series(d["value"].astype(float).values,
+                      index=pd.to_datetime(d["timestamp"].astype(int), unit="s", utc=True)).sort_index()
+        return s[~s.index.duplicated()]
+    except Exception:
+        return None
+
+
+def synthetic_fear_greed(index: pd.DatetimeIndex, seed: int = 3) -> pd.Series:
+    days = pd.date_range(index[0].floor("D") - pd.Timedelta(days=2), index[-1].ceil("D"), freq="D")
+    rng = np.random.default_rng(seed)
+    return pd.Series(np.clip(50 + np.cumsum(rng.normal(0, 4, len(days))), 5, 95), index=days)
+
+
+def make_features(df: pd.DataFrame, btc: pd.DataFrame | None = None,
+                  fng: pd.Series | None = None) -> tuple[pd.DataFrame, pd.Series]:
+    """Features use only information available at each bar's close. Target = next bar's log return.
+
+    btc: Bitcoin candles on the same timeframe (adds 'what Bitcoin just did' clues for other coins)
+    fng: daily Fear & Greed Index (shifted one day so we never use a value before it was published)
+    """
     c = df["close"]
     logc = np.log(c)
     r = logc.diff()
@@ -115,6 +142,30 @@ def make_features(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     f["close_pos"] = (c - df["low"]) / (df["high"] - df["low"]).replace(0, np.nan)
     f["hour"] = df.index.hour
     f["dow"] = df.index.dayofweek
+
+    # Longer-term trend (momentum) in calendar days, whatever the timeframe.
+    step = (df.index[1] - df.index[0]).total_seconds() if len(df) > 1 else 86400
+    per_day = max(1, int(round(86400 / step)))
+    for days in (7, 30, 60):
+        f[f"trend_{days}d"] = logc.diff(days * per_day)
+    ma60 = c.rolling(60 * per_day).mean()
+    f["above_60d_avg"] = (c > ma60).astype(float).where(ma60.notna())
+
+    # Bitcoin leads the market: give Ethereum / XRP the latest Bitcoin moves as clues.
+    if btc is not None and not btc.empty:
+        bl = np.log(btc["close"].reindex(df.index).ffill())
+        for k in (1, 3, 7 * per_day):
+            f[f"btc_ret_{k}"] = bl.diff(k)
+        f["vs_btc_7d"] = f["trend_7d"] - bl.diff(7 * per_day)
+
+    # Market mood: Fear & Greed Index, lagged one day (published once a day).
+    if fng is not None and len(fng):
+        g = fng.copy()
+        g.index = g.index + pd.Timedelta(days=1)
+        g = g.reindex(g.index.union(df.index)).ffill().reindex(df.index)
+        f["fear_greed"] = g
+        f["fear_greed_chg_7d"] = g - g.shift(7 * per_day)
+
     fwd = logc.shift(-1) - logc  # next-bar log return (NaN on the latest bar)
     return f, fwd
 
@@ -133,9 +184,15 @@ def momentum_baseline(feats: pd.DataFrame) -> pd.Series:
     return pd.Series(np.where(feats["ret_24"] > 0, 0.6, 0.4), index=feats.index)
 
 
+def _usable(feats: pd.DataFrame) -> pd.DataFrame:
+    """Drop warm-up rows. Columns that are mostly empty (e.g. a data source that failed) are dropped first."""
+    keep = feats.columns[feats.notna().mean() > 0.5]
+    return feats[keep].dropna()
+
+
 def walk_forward(feats: pd.DataFrame, fwd: pd.Series, train_bars: int, test_bars: int) -> pd.DataFrame:
     """Rolling-window walk-forward. Returns out-of-sample probabilities per model."""
-    data = feats.dropna()
+    data = _usable(feats)
     labeled = data[fwd.reindex(data.index).notna()]
     y = (fwd[labeled.index] > 0).astype(int)
     if len(labeled) <= train_bars + test_bars:
@@ -223,7 +280,7 @@ def calibration(prob: pd.Series, y: pd.Series, bins: int = 5) -> pd.DataFrame:
 def latest_signal(feats: pd.DataFrame, fwd: pd.Series, train_bars: int, threshold: float,
                   allow_short: bool, model_name: str = "Gradient boosting") -> dict:
     """Train on the most recent window and score the latest closed bar."""
-    data = feats.dropna()
+    data = _usable(feats)
     labeled = data[fwd.reindex(data.index).notna()].iloc[-train_bars:]
     y = (fwd[labeled.index] > 0).astype(int)
     m = model_factories()[model_name]()

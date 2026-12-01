@@ -31,13 +31,28 @@ TEST = {3600: 24 * 30, 21600: 4 * 60, 86400: 60}  # retrain monthly-ish: much li
 
 
 @st.cache_data(ttl=1800, show_spinner=False, max_entries=12)
+def prices(product, tf, demo):
+    g = fc.TIMEFRAMES[tf]
+    if demo:
+        seed = {"BTC-USD": 7, "ETH-USD": 8, "XRP-USD": 9}.get(product, 7)
+        return fc.synthetic_data(n=int(HISTORY_DAYS[tf] * 86400 / g), granularity=g, seed=seed)
+    return fc.fetch_coinbase(product, g, HISTORY_DAYS[tf])
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def fear_greed():
+    return fc.fetch_fear_greed()
+
+
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=12)
 def heavy(product, tf, demo):
     """Download + walk-forward backtest + latest probability. Doesn't depend on the settings,
     so moving sliders afterwards is instant."""
     g = fc.TIMEFRAMES[tf]
-    df = fc.synthetic_data(n=int(HISTORY_DAYS[tf] * 86400 / g), granularity=g) if demo \
-        else fc.fetch_coinbase(product, g, HISTORY_DAYS[tf])
-    feats, fwd = fc.make_features(df)
+    df = prices(product, tf, demo)
+    btc = None if product == "BTC-USD" else prices("BTC-USD", tf, demo)
+    fng = fc.synthetic_fear_greed(df.index) if demo else fear_greed()
+    feats, fwd = fc.make_features(df, btc, fng)
     oos = fc.walk_forward(feats, fwd, TRAIN[g], TEST[g])
     sig = fc.latest_signal(feats, fwd, TRAIN[g], 0.5, False)
     return float(df["close"].iloc[-1]), sig, oos
@@ -64,12 +79,18 @@ with st.spinner("Downloading prices and testing the model for 3 coins..."):
             results[name] = e
 
 
-def describe(sig):
+def money(x):
+    return f"${x:,.0f}" if x >= 1000 else (f"${x:,.2f}" if x >= 1 else f"${x:,.4f}")
+
+
+def describe(sig, conf):
     p = sig["prob_up"]
     if sig["action"] == "LONG":
         return "BUY", "UP ⬆️", "#16a34a", p
     if sig["action"] == "SHORT":
         return "SELL", "DOWN ⬇️", "#dc2626", 1 - p
+    if p < 1 - conf:  # strong down signal but shorting is off
+        return "AVOID", "DOWN ⬇️ · sell if you own it", "#ea580c", 1 - p
     return "WAIT", ("leaning up" if p >= 0.5 else "leaning down"), "#6b7280", max(p, 1 - p)
 
 
@@ -81,7 +102,7 @@ for col, (name, res) in zip(cols, results.items()):
             st.error(f"{name}: couldn't get data ({res})")
             continue
         price, sig, metrics, curves, oos = res
-        action, direction, color, sure = describe(sig)
+        action, direction, color, sure = describe(sig, confidence)
         gb, hold = metrics.loc["Gradient boosting"], metrics.loc["Buy & hold"]
         trusted = gb["Total return"] > hold["Total return"] and gb["AUC"] >= 0.52
         badge = "✅ beat holding in tests" if trusted else "⚠️ weak in tests"
@@ -89,7 +110,7 @@ for col, (name, res) in zip(cols, results.items()):
             f"""
             <div style="border:2px solid {color};border-radius:16px;padding:18px 10px;text-align:center">
               <div style="font-size:18px;font-weight:600">{name}</div>
-              <div style="font-size:13px;opacity:.7">${price:,.4g}</div>
+              <div style="font-size:13px;opacity:.7">{money(price)}</div>
               <div style="font-size:38px;font-weight:700;color:{color};margin:4px 0">{action}</div>
               <div style="font-size:15px">{direction} · {sure:.0%} sure</div>
               <div style="font-size:12px;margin-top:8px;opacity:.85">{badge}</div>
@@ -98,8 +119,11 @@ for col, (name, res) in zip(cols, results.items()):
             unsafe_allow_html=True,
         )
 
-st.caption(f"Signals are for the {horizon.lower()}. BUY/SELL appear only when the model is at least "
-           f"{confidence:.0%} sure; otherwise WAIT.")
+st.caption(f"Signals are for the {horizon.lower()}. BUY / SELL / AVOID appear only when the model is at least "
+           f"{confidence:.0%} sure; otherwise WAIT. AVOID = model expects a drop: don't buy, consider selling "
+           "if you hold it.")
+if not demo and fear_greed() is None:
+    st.caption("Fear & Greed Index was unavailable this time, so the model ran without it.")
 
 # ------------------------------------------------------------ can I trust it?
 st.subheader("Can I trust it?")
