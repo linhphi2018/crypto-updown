@@ -12,6 +12,7 @@ See CHECKER_SETUP.md.
 from __future__ import annotations
 
 import io
+import sys
 import math
 
 import numpy as np
@@ -98,9 +99,12 @@ def access_panel() -> str:
         try:
             plan = subscription_plan(email)
         except Exception as e:  # bad/missing Stripe key, Stripe outage, etc. -> never crash the app
-            print(f"[stripe] subscription check failed: {type(e).__name__}: {e}")
+            reason = f"{type(e).__name__}: {getattr(e, 'user_message', None) or e}"
+            print(f"[stripe] subscription check failed: {reason}", file=sys.stderr, flush=True)
             st.warning("Couldn't check your subscription right now, so you're on the Free plan for the moment. "
                        "Please refresh in a minute.")
+            with st.expander("Details (for the site owner)"):
+                st.code(reason[:300])  # Stripe masks keys in its messages
             plan = "free"
         st.success(f"{PLANS[plan]['name']} plan" + (" ✅" if plan != "free" else ""))
         links = {"starter": cfg.get("starter_link"), "plus": cfg.get("plus_link"),
