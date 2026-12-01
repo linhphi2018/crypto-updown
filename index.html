@@ -27,7 +27,7 @@
   section { padding: 64px 0; border-top:1px solid var(--line); }
   h2 { font-size: 30px; margin:0 0 10px; letter-spacing:-0.01em; }
   .sub { color:var(--muted); margin:0 0 34px; max-width:640px; }
-  .grid3 { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px,1fr)); gap:18px; }
+  .grid3 { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:16px; }
   .card { border:1px solid var(--line); border-radius:14px; padding:22px; background:#fff; }
   .card h3 { margin:6px 0 8px; font-size:18px; }
   .num { display:inline-flex; width:30px; height:30px; border-radius:50%; background:var(--bg); border:1px solid var(--line); align-items:center; justify-content:center; font-weight:700; font-size:14px; }
@@ -37,7 +37,7 @@
   .example .big { display:flex; gap:34px; flex-wrap:wrap; margin:18px 0; }
   .example .big div span { display:block; font-size:13px; color:var(--muted); }
   .example .big div b { font-size:34px; }
-  .pricing { display:grid; grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); gap:20px; }
+  .pricing { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:16px; }
   .plan { border:1px solid var(--line); border-radius:16px; padding:28px; }
   .plan.pro { border:2px solid var(--accent); }
   .plan .price { font-size:40px; font-weight:700; margin:6px 0 4px; }
@@ -126,14 +126,36 @@
           <h3>Free</h3>
           <div class="price">$0</div>
           <ul>
-            <li>Last 90 days of signals</li>
+            <li>Last 30 days of signals</li>
             <li>Verdict and $1,000 comparison</li>
             <li>Chart vs. buy-and-hold</li>
           </ul>
           <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Start free</a>
         </div>
+        <div class="plan">
+          <h3>Starter</h3>
+          <div class="price">$5<span style="font-size:16px;font-weight:400;color:var(--muted)"> / month</span></div>
+          <ul>
+            <li>Last 1 year of signals</li>
+            <li>Verdict, comparison and chart</li>
+            <li>Every trade with its result</li>
+            <li>Cancel anytime</li>
+          </ul>
+          <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Choose Starter</a>
+        </div>
+        <div class="plan">
+          <h3>Plus</h3>
+          <div class="price">$10<span style="font-size:16px;font-weight:400;color:var(--muted)"> / month</span></div>
+          <ul>
+            <li>Full signal history</li>
+            <li>Every trade with its result</li>
+            <li>CSV export of the full results</li>
+            <li>Cancel anytime</li>
+          </ul>
+          <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Choose Plus</a>
+        </div>
         <div class="plan pro">
-          <h3>Pro</h3>
+          <h3>Pro <span style="font-size:13px;background:var(--accent);color:#fff;padding:3px 8px;border-radius:20px;vertical-align:middle">Most useful</span></h3>
           <div class="price">$15<span style="font-size:16px;font-weight:400;color:var(--muted)"> / month</span></div>
           <ul>
             <li>Full signal history (up to ~5 years daily)</li>
@@ -142,7 +164,7 @@
             <li>CSV export of the full results</li>
             <li>Cancel anytime</li>
           </ul>
-          <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Log in and upgrade</a>
+          <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Choose Pro</a>
         </div>
       </div>
     </div>
@@ -155,7 +177,7 @@
       <details><summary>Where do the prices come from?</summary><p>Public Coinbase market data, using hourly, 6-hour or daily candles depending on how often the signals trade.</p></details>
       <details><summary>Do you store my signals?</summary><p>No. Your signals are processed to produce the report and aren't saved after your session ends. See the <a href="privacy.html">Privacy Policy</a>.</p></details>
       <details><summary>Will this tell me which strategy to buy?</summary><p>No. Strategy Checker only measures how a set of signals would have performed in the past. It doesn't recommend any strategy, bot, signal provider or trade.</p></details>
-      <details><summary>How do I cancel Pro?</summary><p>Use the "Manage subscription" link in your Stripe receipt email, or contact us. You keep Pro until the end of the paid month.</p></details>
+      <details><summary>How do I cancel or switch plans?</summary><p>Use the "Manage subscription" link in your Stripe receipt email, or contact us. You keep your plan until the end of the paid month. To upgrade, choose the new plan in the app, then cancel the old one from your Stripe receipt so you aren't charged twice.</p></details>
     </div>
   </section>
 

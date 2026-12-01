@@ -6,7 +6,7 @@ beat simply holding the coin, plus a luck test (could random timing have done as
 
 Run:  streamlit run checker.py
 
-Paywall (optional): works fully free until you add [auth] and [stripe] to Streamlit secrets.
+Plans: Free (30 days) / Starter $5 / Plus $10 / Pro $15. Paywall works fully free until you add [auth] and [stripe] to Streamlit secrets.
 See CHECKER_SETUP.md.
 """
 from __future__ import annotations
@@ -22,8 +22,12 @@ import forecast as fc
 
 st.set_page_config(page_title="Strategy Checker — test before you trade", page_icon="🧪", layout="centered")
 
-PRICE_MONTHLY = "$15/month"
-FREE_DAYS = 90                      # free plan: test the last 90 days of signals
+PLANS = {
+    "free":    {"name": "Free",    "price": "$0",         "days": 30,   "trades": False, "luck": False, "csv": False},
+    "starter": {"name": "Starter", "price": "$5/month",   "days": 365,  "trades": True,  "luck": False, "csv": False},
+    "plus":    {"name": "Plus",    "price": "$10/month",  "days": None, "trades": True,  "luck": False, "csv": True},
+    "pro":     {"name": "Pro",     "price": "$15/month",  "days": None, "trades": True,  "luck": True,  "csv": True},
+}
 MAX_DAYS = {"1h": 365, "6h": 730, "1d": 2000}
 PPY = {"1h": 24 * 365, "6h": 4 * 365, "1d": 365}
 BUY_WORDS = {"BUY", "LONG", "1", "+1", "ENTER", "OPEN LONG", "BULLISH", "UP"}
@@ -43,47 +47,67 @@ def paywall_enabled() -> bool:
     return _secret("auth") is not None and _secret("stripe") is not None
 
 
+RANK = ["free", "starter", "plus", "pro"]
+
+
 @st.cache_data(ttl=300, show_spinner=False)
-def has_active_subscription(email: str) -> bool:
+def subscription_plan(email: str) -> str:
+    """Returns the best plan ('free', 'starter', 'plus' or 'pro') among the customer's active Stripe subscriptions."""
     cfg = _secret("stripe")
     if not cfg or not email:
-        return False
+        return "free"
     if email.lower() in [e.lower() for e in cfg.get("free_pro_emails", [])]:
-        return True  # you / friends / testers
+        return "pro"  # you / friends / testers
     import stripe
     stripe.api_key = cfg["api_key"]
+    ids = {p: cfg.get(f"{p}_price_id", "") for p in ("starter", "plus", "pro")}
+    best = "free"
     for cust in stripe.Customer.list(email=email, limit=10).auto_paging_iter():
         for status in ("active", "trialing"):
-            if stripe.Subscription.list(customer=cust.id, status=status, limit=1).data:
-                return True
-    return False
+            for sub in stripe.Subscription.list(customer=cust.id, status=status, limit=10).data:
+                for item in sub["items"]["data"]:
+                    price = item["price"]
+                    plan = next((p for p, i in ids.items() if i and price["id"] == i), None)
+                    if plan is None:  # price IDs not configured: fall back to the amount
+                        cents = price.get("unit_amount") or 0
+                        plan = "pro" if cents >= 1500 else "plus" if cents >= 1000 else "starter"
+                    if RANK.index(plan) > RANK.index(best):
+                        best = plan
+    return best
 
 
-def access_panel() -> bool:
-    """Shows login/upgrade UI in the sidebar. Returns True if the user has Pro."""
+def access_panel() -> str:
+    """Shows login/upgrade UI in the sidebar. Returns the user's plan."""
     with st.sidebar:
         st.markdown("### 🧪 Strategy Checker")
         if not paywall_enabled():
             st.success("All Pro features are unlocked (free launch period).")
-            return True
+            return "pro"
+        cfg = _secret("stripe")
         user = st.user
         if not user.get("is_logged_in", False):
-            st.write(f"**Free:** last {FREE_DAYS} days, verdict and chart.")
-            st.write(f"**Pro ({PRICE_MONTHLY}):** full history, luck test, trade list, CSV export.")
+            st.write(f"**Free:** last {PLANS['free']['days']} days, verdict and chart.")
+            st.write(f"**Starter ({PLANS['starter']['price']}):** last 1 year + trade list.")
+            st.write(f"**Plus ({PLANS['plus']['price']}):** full history + trade list + CSV export.")
+            st.write(f"**Pro ({PLANS['pro']['price']}):** everything, including the luck test.")
             st.button("Log in with Google", on_click=st.login, type="primary")
-            return False
+            return "free"
         email = user.get("email", "")
         st.caption(f"Signed in as {email}")
         st.button("Log out", on_click=st.logout)
-        if has_active_subscription(email):
-            st.success("Pro plan active ✅")
-            return True
-        link = _secret("stripe").get("payment_link", "")
-        st.info(f"You're on the free plan. Upgrade to Pro for {PRICE_MONTHLY}.")
-        if link:
-            st.link_button("Upgrade to Pro", f"{link}?prefilled_email={email}", type="primary")
-        st.caption("Already paid? Refresh in a minute.")
-        return False
+        plan = subscription_plan(email)
+        st.success(f"{PLANS[plan]['name']} plan" + (" ✅" if plan != "free" else ""))
+        links = {"starter": cfg.get("starter_link"), "plus": cfg.get("plus_link"),
+                 "pro": cfg.get("pro_link", cfg.get("payment_link"))}
+        for p in RANK[RANK.index(plan) + 1:]:
+            if links.get(p):
+                st.link_button(f"{PLANS[p]['name']}: {PLANS[p]['price']}", f"{links[p]}?prefilled_email={email}",
+                               type="primary" if p == "pro" else "secondary")
+        if plan != "free" and plan != "pro":
+            st.caption("Upgrading? Cancel your old plan from your Stripe receipt so you aren't charged twice.")
+        if plan != "pro":
+            st.caption("Already paid? Refresh in a minute.")
+        return plan
 
 
 # ================================================================ signal parsing
@@ -193,8 +217,8 @@ def trade_list(pos: pd.Series, net: pd.Series, close: pd.Series) -> pd.DataFrame
         if cur != prev:
             if start is not None and prev != 0:
                 seg = net.iloc[start:i]
-                rows.append({"Side": "Long" if prev > 0 else "Short", "Entry": pos.index[start],
-                             "Exit": pos.index[i] if i < len(vals) else "still open",
+                rows.append({"Side": "Long" if prev > 0 else "Short", "Entry": f"{pos.index[start]:%Y-%m-%d %H:%M}",
+                             "Exit": f"{pos.index[i]:%Y-%m-%d %H:%M}" if i < len(vals) else "still open",
                              "Entry price": close.iloc[start], "Return": (1 + seg).prod() - 1,
                              "Bars held": i - start})
             start = i if cur != 0 else None
@@ -253,7 +277,9 @@ def example_signals(product="BTC-USD") -> pd.DataFrame:
 
 
 # ============================================================================ UI
-pro = access_panel()
+plan = access_panel()
+P = PLANS[plan]
+pro = plan == "pro"
 
 st.title("🧪 Strategy Checker")
 st.markdown("#### Test before you trade.")
@@ -308,9 +334,11 @@ try:
 
         now = pd.Timestamp.now(tz="UTC")
         first = sig["time"].min()
-        if not pro and first < now - pd.Timedelta(days=FREE_DAYS):
-            warns.append(f"Free plan: only the last {FREE_DAYS} days are tested. Pro tests the full history.")
-            first = now - pd.Timedelta(days=FREE_DAYS)
+        if P["days"] and first < now - pd.Timedelta(days=P["days"]):
+            nxt = ("Starter tests 1 year; Plus and Pro test the full history." if plan == "free"
+                   else "Plus and Pro test the full history.")
+            warns.append(f"{P['name']} plan: only the last {P['days']} days are tested. {nxt}")
+            first = now - pd.Timedelta(days=P["days"])
         days = int(min(MAX_DAYS[tf], (now - first).days + 3))
         if (now - sig["time"].min()).days + 3 > MAX_DAYS[tf]:
             warns.append(f"Using the most recent {MAX_DAYS[tf]} days for {tf} candles.")
@@ -340,8 +368,8 @@ for w in warns:
     st.info(w)
 
 # ------------------------------------------------------------------ results
-icon, title, detail = verdict(s_stats, h_stats, p_luck if pro else float("nan"), s_stats["Trades"])
-if not pro and icon == "✅":
+icon, title, detail = verdict(s_stats, h_stats, p_luck if P["luck"] else float("nan"), s_stats["Trades"])
+if not P["luck"] and icon == "✅":
     icon, title, detail = "🟡", "Beat holding", "Upgrade to Pro to run the luck test and see if it's real skill."
 st.markdown(f"## {icon} {title}")
 st.write(detail)
@@ -362,7 +390,7 @@ fmt = {"Total return": "{:.1%}", "Per year": "{:.1%}", "Max drawdown": "{:.1%}",
 st.dataframe(table.T.style.format(fmt), width="stretch")
 
 st.subheader("🎲 Luck test")
-if pro:
+if P["luck"]:
     if np.isnan(p_luck):
         st.write("Not enough data for the luck test.")
     else:
@@ -374,22 +402,25 @@ if pro:
                                   index=[f"{(edges[i] + edges[i + 1]) / 2:+.0%}" for i in range(len(counts))]))
         st.caption(f"Your strategy's return: {s_stats['Total return']:+.1%}")
 else:
-    st.info(f"🔒 Pro feature. See whether the result is skill or luck. {PRICE_MONTHLY}.")
+    st.info(f"🔒 Pro feature ({PLANS['pro']['price']}). See whether the result is skill or luck.")
 
 st.subheader("📒 Trades")
 trades = trade_list(pos, net, px["close"].reindex(pos.index))
-if pro:
+if P["trades"]:
     if trades.empty:
         st.write("No completed trades.")
     else:
         wins = (trades["Return"] > 0).mean()
         st.write(f"{len(trades)} trades · {wins:.0%} winners · average {trades['Return'].mean():+.2%} per trade")
         st.dataframe(trades.style.format({"Return": "{:+.2%}", "Entry price": "${:,.4g}"}), width="stretch")
-        st.download_button("Download results (CSV)", pd.DataFrame(
-            {"position": pos, "bar_return": fwd, "strategy_net": net, "hold_net": hold_net}).to_csv().encode(),
-            "strategy_check.csv", "text/csv")
+        if P["csv"]:
+            st.download_button("Download results (CSV)", pd.DataFrame(
+                {"position": pos, "bar_return": fwd, "strategy_net": net, "hold_net": hold_net}).to_csv().encode(),
+                "strategy_check.csv", "text/csv")
+        else:
+            st.caption(f"🔒 CSV export: Plus ({PLANS['plus']['price']}) and Pro.")
 else:
-    st.info("🔒 Pro feature: every trade with its result, plus CSV export.")
+    st.info(f"🔒 Starter ({PLANS['starter']['price']}) and up: every trade with its result.")
 
 st.divider()
 st.caption("How it works: each signal takes effect at the close of the candle it falls in (no peeking ahead). "
