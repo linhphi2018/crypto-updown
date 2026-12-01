@@ -95,7 +95,13 @@ def access_panel() -> str:
         email = user.get("email", "")
         st.caption(f"Signed in as {email}")
         st.button("Log out", on_click=st.logout)
-        plan = subscription_plan(email)
+        try:
+            plan = subscription_plan(email)
+        except Exception as e:  # bad/missing Stripe key, Stripe outage, etc. -> never crash the app
+            print(f"[stripe] subscription check failed: {type(e).__name__}: {e}")
+            st.warning("Couldn't check your subscription right now, so you're on the Free plan for the moment. "
+                       "Please refresh in a minute.")
+            plan = "free"
         st.success(f"{PLANS[plan]['name']} plan" + (" ✅" if plan != "free" else ""))
         links = {"starter": cfg.get("starter_link"), "plus": cfg.get("plus_link"),
                  "pro": cfg.get("pro_link", cfg.get("payment_link"))}
