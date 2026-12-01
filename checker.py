@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 import forecast as fc
+import research
 
 st.set_page_config(page_title="Strategy Checker — test before you trade", page_icon="🧪", layout="centered")
 
@@ -290,6 +291,18 @@ def example_signals(product="BTC-USD") -> pd.DataFrame:
 plan = access_panel()
 P = PLANS[plan]
 pro = plan == "pro"
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def fear_greed():
+    return fc.fetch_fear_greed()
+
+
+tool = st.segmented_control("Tools", research.TOOLS, default=research.TOOLS[0], label_visibility="collapsed",
+                            key="tool") or research.TOOLS[0]
+if tool != research.TOOLS[0]:
+    research.render(tool, get_prices, fear_greed)
+    st.stop()
 
 st.title("🧪 Strategy Checker")
 st.markdown("#### Test before you trade.")
