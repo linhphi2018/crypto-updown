@@ -11,32 +11,44 @@ HISTORY_DAYS = {"1h": 365, "6h": 730, "1d": 1500}
 
 st.title("📈 Crypto Up/Down")
 
-horizon = st.radio("Prediction for", list(HORIZONS), horizontal=True)
+horizon = st.radio("Prediction for", list(HORIZONS), index=2, horizontal=True)
 tf = HORIZONS[horizon]
 
 with st.expander("⚙️ Advanced settings (optional)"):
     confidence = st.slider("Only trade when the model is at least this sure", 0.50, 0.70, 0.55, 0.01,
                            help="Higher = fewer trades, only the strongest signals.")
-    allow_short = st.checkbox("Allow SELL signals (short selling)", value=True,
+    allow_short = st.checkbox("Allow SELL signals (short selling)", value=False,
                               help="Off = the app only says BUY or WAIT.")
-    fee_bps = st.number_input("Trading fee + slippage per trade (%)", 0.0, 1.0, 0.10, 0.05) * 100
+    fee_bps = st.number_input("Trading fee + slippage per trade (%)", 0.0, 1.0, 0.40, 0.05) * 100
     demo = st.checkbox("Use fake demo data (no internet)")
+    st.caption("Tip: 'Next day' is fastest and pays fewer fees than hourly trading.")
 
 go = st.button("Get signals for Bitcoin, Ethereum & XRP", type="primary")
 
 
-@st.cache_data(ttl=600, show_spinner=False)
-def run_model(product, tf, conf, short, fee, demo):
+TRAIN = {3600: 24 * 90, 21600: 4 * 180, 86400: 365}
+TEST = {3600: 24 * 30, 21600: 4 * 60, 86400: 60}  # retrain monthly-ish: much lighter on CPU
+
+
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=12)
+def heavy(product, tf, demo):
+    """Download + walk-forward backtest + latest probability. Doesn't depend on the settings,
+    so moving sliders afterwards is instant."""
     g = fc.TIMEFRAMES[tf]
     df = fc.synthetic_data(n=int(HISTORY_DAYS[tf] * 86400 / g), granularity=g) if demo \
         else fc.fetch_coinbase(product, g, HISTORY_DAYS[tf])
-    train = {3600: 24 * 90, 21600: 4 * 180, 86400: 365}[g]
-    test = {3600: 24 * 7, 21600: 4 * 14, 86400: 30}[g]
     feats, fwd = fc.make_features(df)
-    oos = fc.walk_forward(feats, fwd, train, test)
-    metrics, curves = fc.evaluate(oos, g, conf, fee, short)
-    sig = fc.latest_signal(feats, fwd, train, conf, short)
-    return df["close"].iloc[-1], sig, metrics, curves, oos
+    oos = fc.walk_forward(feats, fwd, TRAIN[g], TEST[g])
+    sig = fc.latest_signal(feats, fwd, TRAIN[g], 0.5, False)
+    return float(df["close"].iloc[-1]), sig, oos
+
+
+def run_model(product, tf, conf, short, fee, demo):
+    price, sig, oos = heavy(product, tf, demo)
+    metrics, curves = fc.evaluate(oos, fc.TIMEFRAMES[tf], conf, fee, short)
+    p = sig["prob_up"]
+    action = "LONG" if p > conf else ("SHORT" if short and p < 1 - conf else "FLAT")
+    return price, {**sig, "action": action}, metrics, curves, oos
 
 
 if not go:
