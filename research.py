@@ -12,7 +12,10 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+import exchanges as ex
+
 COINS = ["BTC", "ETH", "XRP", "SOL", "DOGE", "ADA", "LINK", "AVAX", "LTC", "DOT", "BCH", "SHIB"]
+SOURCE = "Coinbase"  # set by render() from the "Prices from" picker
 DISCLAIMER = ("Research tool only, not investment advice. It describes past prices; it does not predict them "
               "or recommend buying or selling anything.")
 
@@ -22,7 +25,7 @@ def coin_picker(label: str, key: str, default: str = "BTC") -> str:
     opts = COINS + ["Other…"]
     choice = st.selectbox(label, opts, index=opts.index(default) if default in opts else 0, key=key)
     if choice == "Other…":
-        choice = st.text_input("Coinbase symbol (e.g. MATIC, ATOM)", "ATOM", key=key + "_other").strip().upper()
+        choice = st.text_input("Coin symbol (e.g. MATIC, ATOM)", "ATOM", key=key + "_other").strip().upper()
     return f"{choice}-USD"
 
 
@@ -63,7 +66,7 @@ def load_or_explain(fn, *args):
     try:
         return fn(*args)
     except Exception as e:
-        st.error(f"Couldn't load prices from Coinbase: {e}. Check the coin symbol and try again.")
+        st.error(f"Couldn't load prices: {e}. Check the coin symbol, or try another exchange in \"Prices from\".")
         st.stop()
 
 
@@ -98,7 +101,7 @@ def snapshot(get_prices, fear_greed):
     chart = pd.DataFrame({"Price": c, "50-day average": c.rolling(50).mean(),
                           "200-day average": c.rolling(200).mean()}).iloc[-365:]
     st.line_chart(chart)
-    st.caption(f"{product} daily closes from Coinbase (UTC days). " + DISCLAIMER)
+    st.caption(f"{product} daily closes from {SOURCE} (UTC days). " + DISCLAIMER)
 
 
 # ---------------------------------------------------------------- 2. indicator signals
@@ -130,7 +133,8 @@ def indicator_signals(get_prices):
     with c1:
         product = coin_picker("Coin", "sig_coin")
     with c2:
-        fee = st.number_input("Fee per trade (%)", 0.0, 2.0, 0.40, 0.05, key="sig_fee") / 100
+        fee = st.number_input("Fee per trade (%)", 0.0, 2.0, ex.FEES[SOURCE], 0.01, key=f"sig_fee_{SOURCE}",
+                              help=ex.FEE_NOTES[SOURCE]) / 100
     c = load_or_explain(daily, get_prices, product, 1000)
     if len(c) < 260:
         st.warning("Needs at least about 9 months of daily prices.")
@@ -181,7 +185,7 @@ def indicator_signals(get_prices):
             f"before trusting it. Test any rule in more depth (with the luck test) in 🧪 Strategy Checker.")
     with st.expander("Growth of $1,000 for each rule"):
         st.line_chart(pd.DataFrame(curves))
-    st.caption(f"{product} daily closes from Coinbase. Each rule is in the coin or in cash (no shorting), "
+    st.caption(f"{product} daily closes from {SOURCE}. Each rule is in the coin or in cash (no shorting), "
                f"acts at the daily close, and pays {fee:.2%} per trade. " + DISCLAIMER)
 
 
@@ -220,7 +224,7 @@ def compare(get_prices):
     st.markdown("**How closely they move together** (1.00 = always together, 0 = unrelated)")
     st.dataframe(rets.corr().style.format("{:.2f}").background_gradient(cmap="Reds", vmin=0, vmax=1),
                  width="stretch")
-    st.caption("Daily closes from Coinbase. " + DISCLAIMER)
+    st.caption(f"Daily closes from {SOURCE}. " + DISCLAIMER)
 
 
 # ---------------------------------------------------------------- 4. DCA vs lump sum
@@ -236,7 +240,8 @@ def dca(get_prices):
     start = c4.date_input("Start date", date.today() - timedelta(days=365),
                           min_value=date.today() - timedelta(days=1800), max_value=date.today() - timedelta(days=14),
                           key="dca_start")
-    fee = st.number_input("Fee per purchase (%)", 0.0, 3.0, 0.60, 0.05, key="dca_fee") / 100
+    fee = st.number_input("Fee per purchase (%)", 0.0, 3.0, ex.FEES[SOURCE], 0.01, key=f"dca_fee_{SOURCE}",
+                          help=ex.FEE_NOTES[SOURCE]) / 100
     days = (date.today() - start).days + 3
     c = load_or_explain(daily, get_prices, product, days)
     c = c[c.index >= pd.Timestamp(start, tz="UTC")]
@@ -265,7 +270,7 @@ def dca(get_prices):
     st.info(f"Over this period, **{better}** ended higher. That depends on the dates: lump sums tend to win in "
             f"rising markets, DCA in falling or choppy ones.")
     st.line_chart(pd.DataFrame({"DCA value": dca_value, "Lump sum value": lump_value, "Money put in (DCA)": invested}))
-    st.caption(f"{product} daily closes from Coinbase; each purchase at that day's close, {fee:.2%} fee. " + DISCLAIMER)
+    st.caption(f"{product} daily closes from {SOURCE}; each purchase at that day's close, {fee:.2%} fee. " + DISCLAIMER)
 
 
 # ---------------------------------------------------------------- 5. position size
@@ -290,7 +295,7 @@ def position_size(get_prices):
                            key=f"ps_stop_{coin}")
     target = c3.number_input("Target price (optional)", 0.0, 10_000_000.0, round((latest or 100.0) * 1.10, 8),
                              format="%.6g", key=f"ps_target_{coin}")
-    fee = c4.number_input("Fee per trade (%)", 0.0, 3.0, 0.40, 0.05, key="ps_fee") / 100
+    fee = c4.number_input("Fee per trade (%)", 0.0, 3.0, ex.FEES[SOURCE], 0.01, key=f"ps_fee_{SOURCE}") / 100
     if stop >= entry:
         st.warning("For a buy, the stop-loss must be below the entry price.")
         return
@@ -313,17 +318,65 @@ def position_size(get_prices):
     st.caption("Assumes the stop fills at your price; in fast markets it can fill lower (slippage). " + DISCLAIMER)
 
 
+# ---------------------------------------------------------------- 6. compare exchanges
+@st.cache_data(ttl=30, show_spinner=False)
+def _spot(exchange: str, coin: str) -> float:
+    return ex.spot_price(exchange, coin)
+
+
+def compare_exchanges(get_prices):
+    st.subheader("🏦 Compare exchanges")
+    st.caption("A coin's latest price on Coinbase, Kraken, Binance and Binance.US, the gap between them, "
+               "and each exchange's basic trading fee.")
+    coin = coin_picker("Coin", "exq_coin").split("-")[0]
+    rows = []
+    for x in ex.EXCHANGES:
+        try:
+            price, err = _spot(x, coin), ""
+        except Exception as e:
+            price, err = float("nan"), str(e)[:60] or "not available"
+        rows.append({"Exchange": x, "Price": price, "Quoted in": ex.QUOTE[x],
+                     "Basic fee (taker)": ex.FEES[x] / 100, "Note": err})
+    df = pd.DataFrame(rows)
+    ok = df["Price"].notna()
+    if not ok.any():
+        st.warning(f"Couldn't load {coin} prices from any exchange right now. Try again in a minute.")
+        return
+    mid = float(df.loc[ok, "Price"].median())
+    df["vs. middle price"] = df["Price"] / mid - 1
+    lo, hi = df.loc[ok].nsmallest(1, "Price").iloc[0], df.loc[ok].nlargest(1, "Price").iloc[0]
+    st.dataframe(df.style.format({"Price": lambda v: "–" if pd.isna(v) else money(v), "Basic fee (taker)": "{:.2%}",
+                                  "vs. middle price": lambda v: "–" if pd.isna(v) else f"{v:+.2%}"}),
+                 hide_index=True, width="stretch")
+    if ok.sum() > 1:
+        gap = hi["Price"] / lo["Price"] - 1
+        fees = (ex.FEES[lo["Exchange"]] + ex.FEES[hi["Exchange"]]) / 100
+        st.info(f"Biggest gap: {lo['Exchange']} {money(lo['Price'])} vs {hi['Exchange']} {money(hi['Price'])} "
+                f"({gap:+.2%}). Buying on one and selling on the other would cost about {fees:.2%} in basic fees, "
+                f"plus transfer time and costs, so small gaps usually aren't worth chasing.")
+    st.caption(f"Fees: lowest tier, market orders, checked {ex.FEE_AS_OF}; yours may be lower. "
+               "Binance quotes prices in USDT (a dollar stablecoin), which can differ slightly from USD. "
+               "Binance.com isn't available to US residents; US traders use Binance.US. "
+               "Prices refresh every 30 seconds. " + DISCLAIMER)
+
+
 # ---------------------------------------------------------------- router
 TOOLS = ["🧪 Strategy Checker", "📈 Coin snapshot", "🚦 Indicator signals", "📊 Compare coins",
-         "💰 DCA vs. lump sum", "🧮 Position size"]
+         "💰 DCA vs. lump sum", "🧮 Position size", "🏦 Compare exchanges"]
 # Links from the website: strategy-checker.streamlit.app/?tool=signals
 TOOL_SLUGS = {"checker": TOOLS[0], "snapshot": TOOLS[1], "signals": TOOLS[2], "compare": TOOLS[3],
-              "dca": TOOLS[4], "position": TOOLS[5]}
+              "dca": TOOLS[4], "position": TOOLS[5], "exchanges": TOOLS[6]}
 
 
 def render(tool: str, get_prices, fear_greed):
+    global SOURCE
+    if tool != "🏦 Compare exchanges":
+        SOURCE = st.selectbox("Prices from", ex.EXCHANGES, key="research_source",
+                              help="Binance prices are in USDT. Kraken provides about 2 years of daily prices.")
+        get_prices = (lambda f, src: (lambda product, tf, days: f(product, tf, days, src)))(get_prices, SOURCE)
     {"📈 Coin snapshot": lambda: snapshot(get_prices, fear_greed),
      "🚦 Indicator signals": lambda: indicator_signals(get_prices),
      "📊 Compare coins": lambda: compare(get_prices),
      "💰 DCA vs. lump sum": lambda: dca(get_prices),
-     "🧮 Position size": lambda: position_size(get_prices)}[tool]()
+     "🧮 Position size": lambda: position_size(get_prices),
+     "🏦 Compare exchanges": lambda: compare_exchanges(get_prices)}[tool]()

@@ -15,12 +15,12 @@ FAQ = [
            "after fees, whether following them beat simply holding the coin, plus a luck test."),
     dict(q="How does it work?", k=["how does", "how it work", "work", "steps", "use it", "start", "get started"],
          a="1. Upload or paste the signals (date, coin, BUY/SELL/EXIT).\n"
-           "2. We replay every trade on real Coinbase prices, with fees.\n"
+           "2. We replay every trade on real exchange prices (Coinbase, Kraken, Binance or Binance.US), with fees.\n"
            "3. You get a verdict: $1,000 following the signals vs. $1,000 just holding.\n\n"
            "There's also a 6-minute video at the top of this page."),
     dict(q="How much does it cost?", k=["price", "pricing", "cost", "plan", "plans", "pay", "paid", "subscription",
                                         "how much", "$", "dollar", "free", "upgrade"],
-         a="- **Free:** last 30 days, verdict and chart, all 5 research tools\n"
+         a="- **Free:** last 30 days, verdict and chart, all 6 research tools\n"
            "- **Starter $5/month:** last 1 year + trade list\n"
            "- **Plus $10/month:** full history + trade list + CSV export\n"
            "- **Pro $15/month:** everything, including the luck test\n\n"
@@ -29,7 +29,7 @@ FAQ = [
          k=["tool", "tools", "research", "snapshot", "indicator", "indicators", "rsi", "macd", "golden cross",
             "moving average", "compare", "dca", "dollar cost", "lump sum", "position size", "stop loss",
             "stop-loss", "calculator", "buy signal", "sell signal", "chart"],
-         a="Five free tools, in the buttons at the top of this page:\n"
+         a="Six free tools, in the buttons at the top of this page:\n"
            "- 📈 **Coin snapshot:** price, trends, swings, Fear & Greed\n"
            "- 🚦 **Indicator signals:** what RSI/MACD/moving averages say now, and whether following them beat holding\n"
            "- 📊 **Compare coins**\n- 💰 **DCA vs. lump sum**\n- 🧮 **Position size & risk**\n\n"
@@ -43,7 +43,7 @@ FAQ = [
            "the upload box."),
     dict(q="Which coins are supported?", k=["coin", "coins", "bitcoin", "btc", "eth", "ethereum", "xrp", "solana",
                                             "sol", "doge", "token", "crypto", "stock", "stocks"],
-         a="Any coin traded in US dollars on Coinbase, e.g. Bitcoin, Ethereum, XRP, Solana, Dogecoin. "
+         a="Any coin listed on Coinbase, Kraken, Binance or Binance.US, e.g. Bitcoin, Ethereum, XRP, Solana, Dogecoin. "
            "Stocks aren't supported yet."),
     dict(q="Is this investment advice?", w=3,
          k=["should i", "what should", "will it go", "go up", "go down", "going up", "going down", "predict",
@@ -67,6 +67,8 @@ FAQ = [
            f"Still stuck? Email {EMAIL} with your receipt."),
     dict(q="Is there a video?", k=["video", "watch", "youtube", "tutorial", "demo"],
          a="Yes: a 6-minute explainer. Open **▶ Watch the 6-minute explainer** at the top of this page."),
+    dict(q="Which exchanges are supported?", w=1.5, k=["exchange", "exchanges", "kraken", "binance", "coinbase", "fee", "fees"],
+         a="Prices can come from Coinbase, Kraken, Binance or Binance.US (pick under **Prices from**). The trading fee fills in with that exchange's basic rate, and you can change it. Kraken provides about 2 years of daily history; Binance prices are in USDT. The **Compare exchanges** tool shows a coin's price on all four side by side."),
     dict(q="Is there a phone app?", k=["iphone", "android", "phone app", "mobile", "install", "home screen"],
          a=f"Yes! On your phone, open {SITE}/app.html. iPhone: tap Share → **Add to Home Screen**. Android: tap **Install app**."),
     dict(q="Contact a person", k=["contact", "email", "human", "person", "support", "help", "talk", "phone"],

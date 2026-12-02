@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 import forecast as fc
+import exchanges as ex
 import research
 import helpbot
 
@@ -224,8 +225,8 @@ def guess_timeframe(times: pd.Series) -> str:
 
 # ==================================================================== evaluation
 @st.cache_data(ttl=1800, show_spinner=False, max_entries=20)
-def get_prices(product: str, tf: str, days: int) -> pd.DataFrame:
-    return fc.fetch_coinbase(product, fc.TIMEFRAMES[tf], days)
+def get_prices(product: str, tf: str, days: int, exchange: str = "Coinbase") -> pd.DataFrame:
+    return ex.fetch_candles(exchange, product, fc.TIMEFRAMES[tf], days)
 
 
 def build_positions(sig: pd.DataFrame, bars: pd.DatetimeIndex, g: int) -> pd.Series:
@@ -367,8 +368,11 @@ else:
                "sell when it crosses below.")
 
 with st.expander("⚙️ Settings"):
-    fee_pct = st.number_input("Fee + slippage per trade (%)", 0.0, 2.0, 0.40, 0.05,
-                              help="Kraken ≈ 0.25–0.4%, Coinbase retail ≈ 0.6%, plus slippage.")
+    exchange = st.selectbox("Prices from", ex.EXCHANGES, key="chk_exchange",
+                            help="Use the exchange your bot or signal group trades on. Binance prices are in USDT.")
+    fee_pct = st.number_input("Fee + slippage per trade (%)", 0.0, 2.0, ex.FEES[exchange], 0.01, key=f"chk_fee_{exchange}",
+                              help=f"Filled in with {ex.FEE_NOTES[exchange]} (lowest tier, {ex.FEE_AS_OF}). "
+                                   "Change it to your own rate, and add a little for slippage.")
     sell_means = st.radio("A SELL signal means…", ["exit to cash", "short"], horizontal=True,
                           help="Most spot traders can only sell what they own (exit to cash).")
     tf_choice = st.selectbox("Candle size", ["Auto-detect", "1h", "6h", "1d"])
@@ -404,7 +408,13 @@ try:
         days = int(min(MAX_DAYS[tf], (now - first).days + 3))
         if (now - sig["time"].min()).days + 3 > MAX_DAYS[tf]:
             warns.append(f"Using the most recent {MAX_DAYS[tf]} days for {tf} candles.")
-        px = get_prices(product, tf, days)
+        ex_cap = ex.MAX_DAYS.get(exchange, {}).get(tf)
+        if ex_cap and days > ex_cap:
+            warns.append(f"{exchange} only provides about {ex_cap} days of {tf} candles, so only that period is tested. "
+                         "Pick Coinbase or Binance in Settings for a longer history.")
+            days = ex_cap
+            first = max(first, now - pd.Timedelta(days=ex_cap))
+        px = get_prices(product, tf, days, exchange)
 
         bars = px.index[px.index >= first.floor(pd.Timedelta(seconds=g))]
         pos_all = build_positions(sig, px.index, g)
@@ -486,5 +496,5 @@ else:
 
 st.divider()
 st.caption("How it works: each signal takes effect at the close of the candle it falls in (no peeking ahead). "
-           "Prices from Coinbase. Fees are charged on every position change. Educational tool, not financial advice. "
+           "Prices from " + exchange + ". Fees are charged on every position change. Educational tool, not financial advice. "
            "We don't recommend any strategy, bot or signal provider.")

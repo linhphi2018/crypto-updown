@@ -108,7 +108,7 @@
       <p class="sub">Most bots and signal groups show you their best trades. We test all of them.</p>
       <div class="grid3">
         <div class="card"><span class="num">1</span><h3>Upload the signals</h3><p>A simple CSV or pasted list: date, coin, BUY / SELL / EXIT. A free template is included.</p></div>
-        <div class="card"><span class="num">2</span><h3>We replay every trade</h3><p>Real Coinbase prices, real fees on every trade, and no "peeking ahead": each signal only counts after it was given.</p></div>
+        <div class="card"><span class="num">2</span><h3>We replay every trade</h3><p>Real prices from Coinbase, Kraken, Binance or Binance.US, real fees on every trade, and no "peeking ahead": each signal only counts after it was given.</p></div>
         <div class="card"><span class="num">3</span><h3>Get a plain-English verdict</h3><p>$1,000 following the signals vs. $1,000 just holding, plus a luck test against 500 random-timing versions.</p></div>
       </div>
     </div>
@@ -125,6 +125,7 @@
         <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=compare" target="_blank" rel="noopener"><h3>📊 Compare coins</h3><p>2–5 coins side by side: growth of $1,000, swings, biggest drops, and how closely they move together.</p><span>Open →</span></a>
         <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=dca" target="_blank" rel="noopener"><h3>💰 DCA vs. lump sum</h3><p>What buying a fixed amount every week or month would be worth today, compared with buying all at once.</p><span>Open →</span></a>
         <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=position" target="_blank" rel="noopener"><h3>🧮 Position size</h3><p>How much to buy so a stop-loss risks only 1% (or whatever you choose) of your account, fees included.</p><span>Open →</span></a>
+        <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=exchanges" target="_blank" rel="noopener"><h3>🏦 Compare exchanges</h3><p>One coin's live price on Coinbase, Kraken, Binance and Binance.US, the gap between them, and each exchange's basic fee.</p><span>Open →</span></a>
         <a class="card tool" href="https://strategy-checker.streamlit.app/?tool=checker" target="_blank" rel="noopener"><h3>🧪 Strategy Checker</h3><p>Paste any bot's or signal group's calls and see if they beat holding after fees, plus the luck test.</p><span>Open →</span></a>
       </div>
     </div>
@@ -171,7 +172,7 @@
             <li>Last 30 days of signals</li>
             <li>Verdict and $1,000 comparison</li>
             <li>Chart vs. buy-and-hold</li>
-            <li>All 5 research tools</li>
+            <li>All 6 research tools</li>
           </ul>
           <a class="btn ghost" href="https://strategy-checker.streamlit.app/?signup=1" target="_blank" rel="noopener">Start free</a>
         </div>
@@ -217,9 +218,9 @@
     <div class="wrap">
       <h2>Questions</h2>
       <details><summary>What file format do I need?</summary><p>A CSV with a time column and a signal column (BUY, SELL, EXIT or HOLD). An optional coin column (BTC, ETH, XRP…) works too. Download the template in the app, or just paste your signals.</p></details>
-      <details><summary>Where do the prices come from?</summary><p>Public Coinbase market data, using hourly, 6-hour or daily candles depending on how often the signals trade.</p></details>
+      <details><summary>Where do the prices come from?</summary><p>Public market data from Coinbase, Kraken, Binance or Binance.US (you choose), using hourly, 6-hour or daily candles depending on how often the signals trade. Kraken provides about 2 years of daily history; Binance quotes prices in USDT.</p></details>
       <details><summary>Do you store my signals?</summary><p>No. Your signals are processed to produce the report and aren't saved after your session ends. See the <a href="privacy.html">Privacy Policy</a>.</p></details>
-      <details><summary>Are the research tools free?</summary><p>Yes, all five are free on every plan, with no sign-up. They show prices, risk and history; they don't tell you what to buy or sell.</p></details>
+      <details><summary>Are the research tools free?</summary><p>Yes, all six are free on every plan, with no sign-up. They show prices, risk and history; they don't tell you what to buy or sell.</p></details>
       <details><summary>Will this tell me which strategy to buy?</summary><p>No. Strategy Checker only measures how a set of signals would have performed in the past. It doesn't recommend any strategy, bot, signal provider or trade.</p></details>
       <details><summary>How do I cancel or switch plans?</summary><p>Use the "Manage subscription" link in your Stripe receipt email, or contact us. You keep your plan until the end of the paid month. To upgrade, choose the new plan in the app, then cancel the old one from your Stripe receipt so you aren't charged twice.</p></details>
     </div>
@@ -237,7 +238,7 @@
     <a href="terms.html">Terms of Use</a>
     <a href="privacy.html">Privacy Policy</a>
     <a href="mailto:linhphi2018@gmail.com">Contact</a>
-    <div style="margin-top:12px">© 2026 Linh Phi. Prices from Coinbase public market data.</div>
+    <div style="margin-top:12px">© 2026 Linh Phi. Prices from Coinbase, Kraken, Binance and Binance.US public market data.</div>
   </div>
 </footer>
 
@@ -285,17 +286,17 @@
     { q: "What is Strategy Checker?", w: 0.5, k: ["what is", "what does", "about", "explain", "purpose"],
       a: "Strategy Checker tests a trading bot's or signal group's BUY/SELL calls on past prices. You see, after fees, whether following them beat simply holding the coin, plus a luck test." },
     { q: "How does it work?", k: ["how does", "how it work", "work", "steps", "use it", "start", "get started"],
-      a: "1. Upload or paste the signals (date, coin, BUY/SELL/EXIT).\n2. We replay every trade on real Coinbase prices, with fees.\n3. You get a verdict: $1,000 following the signals vs. $1,000 just holding.\n\nTry it: " + APP },
+      a: "1. Upload or paste the signals (date, coin, BUY/SELL/EXIT).\n2. We replay every trade on real exchange prices (Coinbase, Kraken, Binance or Binance.US), with fees.\n3. You get a verdict: $1,000 following the signals vs. $1,000 just holding.\n\nTry it: " + APP },
     { q: "How much does it cost?", k: ["price", "pricing", "cost", "plan", "plans", "pay", "paid", "subscription", "how much", "$", "dollar", "free", "upgrade"],
       a: "Free: last 30 days, verdict and chart.\nStarter $5/month: last 1 year + trade list.\nPlus $10/month: full history + trade list + CSV export.\nPro $15/month: everything, including the luck test.\n\nCancel anytime." },
     { q: "What research tools are there?", k: ["tool", "tools", "research", "snapshot", "indicator", "indicators", "rsi", "macd", "golden cross", "moving average", "compare", "dca", "dollar cost", "lump sum", "position size", "stop loss", "stop-loss", "calculator", "buy signal", "sell signal", "chart"],
-      a: "Five free research tools, no sign-up:\n📈 Coin snapshot: price, trends, swings, Fear & Greed\n🚦 Indicator signals: what RSI/MACD/moving averages say now, and whether following them beat holding\n📊 Compare coins\n💰 DCA vs. lump sum\n🧮 Position size & risk\n\nOpen them: " + APP + "/?tool=snapshot\n\nThey show facts, not buy/sell advice." },
+      a: "Six free research tools, no sign-up:\n📈 Coin snapshot: price, trends, swings, Fear & Greed\n🚦 Indicator signals: what RSI/MACD/moving averages say now, and whether following them beat holding\n📊 Compare coins\n💰 DCA vs. lump sum\n🧮 Position size & risk\n🏦 Compare exchanges: one coin's price on 4 exchanges\n\nOpen them: " + APP + "/?tool=snapshot\n\nThey show facts, not buy/sell advice." },
     { q: "What is the luck test?", k: ["luck", "random", "skill", "chance", "significant", "p-value"],
       a: "We move the same trades to 500 random dates. If many random versions do as well, the result is probably luck. Under 5% suggests real skill; above 20% suggests luck. It's included in the Pro plan." },
     { q: "What file format do I need?", k: ["csv", "file", "format", "upload", "template", "columns", "paste", "excel"],
       a: "A CSV with a time column and a signal column (BUY, SELL, EXIT or HOLD). A coin column (BTC, ETH, XRP…) is optional. You can also paste signals as text. Download the template in the app: " + APP },
     { q: "Which coins are supported?", k: ["coin", "coins", "bitcoin", "btc", "eth", "ethereum", "xrp", "solana", "sol", "doge", "token", "crypto", "stock", "stocks"],
-      a: "Any coin traded in US dollars on Coinbase, e.g. Bitcoin, Ethereum, XRP, Solana, Dogecoin. Stocks aren't supported yet." },
+      a: "Any coin listed on Coinbase, Kraken, Binance or Binance.US, e.g. Bitcoin, Ethereum, XRP, Solana, Dogecoin. Stocks aren't supported yet." },
     { q: "Is this investment advice?", w: 3, k: ["should i", "what should", "will it go", "go up", "go down", "going up", "going down", "predict", "forecast", "advice", "recommend", "should i buy", "should i sell", "which bot", "best bot", "make money", "profit", "guarantee"],
       a: "No. Strategy Checker only measures how a set of signals would have performed in the past. It doesn't recommend any strategy, bot, signal provider or trade, and past results don't guarantee future ones." },
     { q: "Do you store my data?", k: ["data", "privacy", "store", "save", "secure", "security", "safe", "personal"],
@@ -310,6 +311,8 @@
       a: "Yes: a 6-minute explainer is on this page, just below the headline. Scroll up or tap \"Watch the video\"." },
     { q: "Is there a phone app?", k: ["app", "iphone", "android", "phone", "mobile", "install", "download"],
       a: "Yes! Open https://linhphi2018.github.io/crypto-updown/app.html on your phone. iPhone: tap Share → Add to Home Screen. Android: tap Install app." },
+    { q: "Which exchanges are supported?", w: 1.5, k: ["exchange", "exchanges", "kraken", "binance", "coinbase", "fee", "fees"],
+      a: "Prices can come from Coinbase, Kraken, Binance or Binance.US (pick under Prices from). The trading fee fills in with that exchange's basic rate, and you can change it. Kraken provides about 2 years of daily history; Binance prices are in USDT. The Compare exchanges tool shows a coin's price on all four side by side." },
     { q: "Contact a person", k: ["contact", "email", "human", "person", "support", "help", "talk", "phone"],
       a: "Email " + EMAIL + " and we'll get back to you, usually within a day." }
   ];
