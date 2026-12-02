@@ -1,0 +1,39 @@
+{
+  "name": "Strategy Checker",
+  "short_name": "Strat Check",
+  "description": "Test whether a crypto bot's or signal group's calls beat just holding, after fees.",
+  "start_url": "./app.html?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#16181d",
+  "theme_color": "#16181d",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Check a strategy",
+      "url": "https://strategy-checker.streamlit.app"
+    },
+    {
+      "name": "Indicator signals",
+      "url": "https://strategy-checker.streamlit.app/?tool=signals"
+    }
+  ]
+}

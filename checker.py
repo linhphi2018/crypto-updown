@@ -93,7 +93,7 @@ def access_panel() -> str:
             st.write(f"**Starter ({PLANS['starter']['price']}):** last 1 year + trade list.")
             st.write(f"**Plus ({PLANS['plus']['price']}):** full history + trade list + CSV export.")
             st.write(f"**Pro ({PLANS['pro']['price']}):** everything, including the luck test.")
-            st.button("Log in with Google", on_click=st.login, type="primary")
+            st.button("Sign up / Log in with Google", on_click=st.login, type="primary")
             return "free"
         email = user.get("email", "")
         st.caption(f"Signed in as {email}")
@@ -120,6 +120,40 @@ def access_panel() -> str:
         if plan != "pro":
             st.caption("Already paid? Refresh in a minute.")
         return plan
+
+
+def signup_screen(plan: str) -> None:
+    """Shown when someone arrives from a 'Sign up' button (?signup=1, optionally &plan=starter|plus|pro)."""
+    if not paywall_enabled() or "signup" not in st.query_params:
+        return
+    want = str(st.query_params.get("plan", "")).lower()
+    if not st.user.get("is_logged_in", False):
+        st.title("🧪 Create your free account")
+        st.write("Sign up with Google in one click. No password, and no card needed for the Free plan.")
+        cols = st.columns(4)
+        for c, p_ in zip(cols, RANK):
+            with c.container(border=True):
+                st.markdown(f"**{PLANS[p_]['name']}**" + (" ⭐" if p_ == want else ""))
+                st.caption(PLANS[p_].get("price", "$0"))
+        st.button("Sign up with Google", on_click=st.login, type="primary", key="signup_login", use_container_width=True)
+        st.caption("Already have an account? The same button logs you in. "
+                   "After signing in, pick a paid plan in the sidebar whenever you want.")
+        st.divider()
+        st.caption("Or skip it and use the free check below without an account.")
+        return
+    if plan == "free":
+        cfg = _secret("stripe")
+        email = st.user.get("email", "")
+        st.success(f"🎉 You're signed up as {email} (Free plan).")
+        links = {"starter": cfg.get("starter_link"), "plus": cfg.get("plus_link"),
+                 "pro": cfg.get("pro_link", cfg.get("payment_link"))}
+        order = [want] + [x for x in ("starter", "plus", "pro") if x != want] if want in links else ["starter", "plus", "pro"]
+        cols = st.columns(3)
+        for c, p_ in zip(cols, order):
+            if links.get(p_):
+                c.link_button(f"{PLANS[p_]['name']}: {PLANS[p_]['price']}", f"{links[p_]}?prefilled_email={email}",
+                              type="primary" if p_ == (want or "pro") else "secondary", use_container_width=True)
+        st.caption("Upgrade any time, or keep using the Free plan. Pay with the same email you signed in with.")
 
 
 # ================================================================ signal parsing
@@ -291,6 +325,7 @@ def example_signals(product="BTC-USD") -> pd.DataFrame:
 # ============================================================================ UI
 plan = access_panel()
 helpbot.sidebar()
+signup_screen(plan)
 P = PLANS[plan]
 pro = plan == "pro"
 

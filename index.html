@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#16181d">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Strategy Checker — Test before you trade</title>
@@ -63,6 +66,8 @@
     <a class="logo" href="./">🧪 Strategy Checker</a>
     <nav>
       <a href="#video">Video</a>
+      <a href="app.html">📱 Get the app</a>
+      <a href="https://strategy-checker.streamlit.app/?signup=1" target="_blank" rel="noopener" style="color:#c8374b;font-weight:700">Sign up free</a>
       <a href="#how">How it works</a>
       <a href="#tools">Research tools</a>
       <a href="#pricing">Pricing</a>
@@ -79,8 +84,9 @@
       <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Check a strategy free →</a>
       <a class="btn ghost" href="#example">See an example</a>
       <a class="btn ghost" href="#video">▶ Watch the video</a>
+      <a class="btn ghost" href="https://strategy-checker.streamlit.app/?signup=1" target="_blank" rel="noopener">Sign up free</a>
     </div>
-    <p class="small">No sign-up needed for the free check or the research tools. Bitcoin, Ethereum, XRP, Solana and other Coinbase-listed coins.</p>
+    <p class="small">📱 <a href="app.html">Get the phone app</a> (iPhone & Android, free). No sign-up needed for the free check or the research tools. Bitcoin, Ethereum, XRP, Solana and other Coinbase-listed coins.</p>
   </div>
 
   <section id="video">
@@ -167,7 +173,7 @@
             <li>Chart vs. buy-and-hold</li>
             <li>All 5 research tools</li>
           </ul>
-          <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Start free</a>
+          <a class="btn ghost" href="https://strategy-checker.streamlit.app/?signup=1" target="_blank" rel="noopener">Start free</a>
         </div>
         <div class="plan">
           <h3>Starter</h3>
@@ -178,7 +184,7 @@
             <li>Every trade with its result</li>
             <li>Cancel anytime</li>
           </ul>
-          <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Choose Starter</a>
+          <a class="btn ghost" href="https://strategy-checker.streamlit.app/?signup=1&plan=starter" target="_blank" rel="noopener">Choose Starter</a>
         </div>
         <div class="plan">
           <h3>Plus</h3>
@@ -189,7 +195,7 @@
             <li>CSV export of the full results</li>
             <li>Cancel anytime</li>
           </ul>
-          <a class="btn ghost" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Choose Plus</a>
+          <a class="btn ghost" href="https://strategy-checker.streamlit.app/?signup=1&plan=plus" target="_blank" rel="noopener">Choose Plus</a>
         </div>
         <div class="plan pro">
           <h3>Pro <span style="font-size:13px;background:var(--accent);color:#fff;padding:3px 8px;border-radius:20px;vertical-align:middle">Most useful</span></h3>
@@ -201,7 +207,7 @@
             <li>CSV export of the full results</li>
             <li>Cancel anytime</li>
           </ul>
-          <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Choose Pro</a>
+          <a class="btn" href="https://strategy-checker.streamlit.app/?signup=1&plan=pro" target="_blank" rel="noopener">Choose Pro</a>
         </div>
       </div>
     </div>
@@ -295,13 +301,15 @@
     { q: "Do you store my data?", k: ["data", "privacy", "store", "save", "secure", "security", "safe", "personal"],
       a: "Your signals are processed to produce your report and aren't saved after your session. Payments are handled by Stripe, so we never see your full card number. Details: privacy.html" },
     { q: "How do I sign up or log in?", k: ["sign up", "signup", "login", "log in", "account", "register", "google"],
-      a: "No sign-up is needed for the free check. For a paid plan, click \"Log in with Google\" in the app's sidebar, then choose a plan. Pay with the same email you log in with." },
+      a: "Sign up free in one click with Google: " + APP + "/?signup=1\n\nNo password or card needed for the Free plan. You can also use the free check without an account. For a paid plan, sign up, then choose a plan; pay with the same email you signed up with." },
     { q: "How do I cancel?", w: 1.5, k: ["cancel", "refund", "stop", "unsubscribe", "billing", "receipt", "charge"],
       a: "Use the \"Manage subscription\" link in your Stripe receipt email, or email " + EMAIL + ". You keep your plan until the end of the month you paid for." },
     { q: "I paid but don't see my plan", w: 2, k: ["paid but", "not upgraded", "still free", "plan not", "don't see", "doesnt show", "not showing", "upgrade not"],
       a: "Refresh the app after a minute or two. Make sure you're logged in with the same email you paid with. Still stuck? Email " + EMAIL + " with your receipt." },
     { q: "Is there a video?", k: ["video", "watch", "youtube", "tutorial", "demo"],
       a: "Yes: a 6-minute explainer is on this page, just below the headline. Scroll up or tap \"Watch the video\"." },
+    { q: "Is there a phone app?", k: ["app", "iphone", "android", "phone", "mobile", "install", "download"],
+      a: "Yes! Open https://linhphi2018.github.io/crypto-updown/app.html on your phone. iPhone: tap Share → Add to Home Screen. Android: tap Install app." },
     { q: "Contact a person", k: ["contact", "email", "human", "person", "support", "help", "talk", "phone"],
       a: "Email " + EMAIL + " and we'll get back to you, usually within a day." }
   ];

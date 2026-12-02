@@ -55,8 +55,8 @@ FAQ = [
          a="Your signals are processed to produce your report and aren't saved after your session. Payments are "
            f"handled by Stripe, so we never see your full card number. Details: {SITE}/privacy.html"),
     dict(q="How do I sign up or log in?", k=["sign up", "signup", "login", "log in", "account", "register", "google"],
-         a="No sign-up is needed for the free check. For a paid plan, click **Log in with Google** in the sidebar, "
-           "then choose a plan. Pay with the same email you log in with."),
+         a="Click **Sign up / Log in with Google** in the sidebar: one click, no password, no card for the Free plan. "
+           "Then choose a paid plan whenever you want. Pay with the same email you signed up with."),
     dict(q="How do I cancel?", w=1.5, k=["cancel", "refund", "stop", "unsubscribe", "billing", "receipt", "charge"],
          a=f"Use the **Manage subscription** link in your Stripe receipt email, or email {EMAIL}. "
            "You keep your plan until the end of the month you paid for."),
@@ -67,6 +67,8 @@ FAQ = [
            f"Still stuck? Email {EMAIL} with your receipt."),
     dict(q="Is there a video?", k=["video", "watch", "youtube", "tutorial", "demo"],
          a="Yes: a 6-minute explainer. Open **▶ Watch the 6-minute explainer** at the top of this page."),
+    dict(q="Is there a phone app?", k=["iphone", "android", "phone app", "mobile", "install", "home screen"],
+         a=f"Yes! On your phone, open {SITE}/app.html. iPhone: tap Share → **Add to Home Screen**. Android: tap **Install app**."),
     dict(q="Contact a person", k=["contact", "email", "human", "person", "support", "help", "talk", "phone"],
          a=f"Email {EMAIL} and we'll get back to you, usually within a day."),
 ]
