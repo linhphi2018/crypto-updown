@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free crypto research tools · Strategy Checker</title>
+<meta name="description" content="Free crypto research tools: coin snapshot, indicator signals with track records, compare coins, DCA vs lump sum, position size, and prices on Coinbase, Kraken, Binance and Binance.US.">
+<link rel="icon" href="favicon-32.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#16181d">
+<style>
+  :root { --red:#c8374b; --dark:#16181d; --sub:#5b6170; --line:#e6e8ee; --bg:#f4f5f8; --green:#1f9d55; }
+  * { box-sizing:border-box; margin:0; }
+  body { font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--dark); }
+  a { color:var(--red); }
+  header { background:linear-gradient(160deg,#16181d,#3a1c25); color:#fff; padding:18px 20px 22px; }
+  header .bar { max-width:1000px; margin:0 auto; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  header .brand { font-weight:700; color:#ff8a9b; text-decoration:none; }
+  header nav a { color:#fff; opacity:.85; text-decoration:none; margin-left:16px; font-size:14px; }
+  header h1 { max-width:1000px; margin:14px auto 4px; font-size:28px; letter-spacing:-.02em; }
+  header p { max-width:1000px; margin:0 auto; opacity:.8; font-size:15px; }
+  main { max-width:1000px; margin:0 auto; padding:16px; }
+  .tabs { display:flex; gap:8px; overflow-x:auto; padding:4px 0 12px; }
+  .tab { flex:none; border:1px solid var(--line); background:#fff; border-radius:999px; padding:9px 14px; font-weight:600; font-size:14px; cursor:pointer; }
+  .tab.on { background:var(--dark); color:#fff; border-color:var(--dark); }
+  .panel { display:none; } .panel.on { display:block; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
+  h2 { font-size:22px; margin:4px 0 6px; }
+  .intro { color:var(--sub); margin-bottom:12px; line-height:1.45; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:12px; }
+  label { display:block; font-size:13px; font-weight:600; color:var(--sub); margin-bottom:5px; }
+  select, input { font:inherit; font-size:15px; padding:9px 10px; border:1px solid var(--line); border-radius:10px; background:#fff; min-width:120px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 12px; cursor:pointer; font-weight:600; font-size:13.5px; }
+  .chip.on { background:var(--dark); color:#fff; border-color:var(--dark); }
+  .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin-bottom:14px; }
+  .metric { background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px; }
+  .metric .l { font-size:12.5px; color:var(--sub); } .metric .v { font-size:22px; font-weight:800; margin-top:3px; }
+  .metric .s { font-size:13px; color:var(--sub); margin-top:2px; } .up { color:var(--green)!important; } .down { color:var(--red)!important; }
+  .note { background:#eef3ff; border:1px solid #cfdcff; border-radius:12px; padding:12px; margin-bottom:12px; line-height:1.45; font-size:14.5px; }
+  .warn { background:#fff8e1; border-color:#f3d27a; }
+  .disc { font-size:12px; color:#7a808d; line-height:1.5; margin-top:8px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:right; padding:8px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { font-size:12px; color:var(--sub); font-weight:600; } th:first-child, td:first-child { text-align:left; }
+  .scroll { overflow-x:auto; }
+  .legend { display:flex; flex-wrap:wrap; gap:12px; margin-top:6px; font-size:12px; color:var(--sub); }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .loading { color:var(--sub); padding:20px 0; }
+  .cta { display:inline-block; background:var(--red); color:#fff; text-decoration:none; padding:10px 16px; border-radius:10px; font-weight:700; }
+  footer { text-align:center; color:#7a808d; font-size:12.5px; padding:20px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="index.html">🧪 Strategy Checker</a>
+    <nav><a href="index.html">Home</a><a href="index.html#pricing">Pricing</a><a href="app.html">📱 App</a>
+      <a href="https://strategy-checker.streamlit.app/?signup=1" target="_blank" rel="noopener" style="color:#ff8a9b;font-weight:700;opacity:1">Sign up free</a></nav>
+  </div>
+  <h1>Free research tools</h1>
+  <p>Look before you leap. Each tool shows facts and history with live exchange prices, and leaves the decision to you.</p>
+</header>
+<main>
+  <div class="controls" id="exrow" style="margin-bottom:6px">
+    <div><label for="exchange">Prices from</label>
+      <select id="exchange"><option>Coinbase</option><option>Kraken</option><option>Binance</option><option>Binance.US</option></select></div>
+    <div class="disc" id="exnote" style="max-width:520px;margin:0 0 4px"></div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+
+  <section class="panel" id="p-signals">
+    <h2>🚦 Indicator signals</h2>
+    <p class="intro">What popular indicators say about a coin right now, and how following each one would have done on this coin over the last 2 years, after fees, compared with just holding.</p>
+    <div class="controls"><div><label>Coin</label><div class="chips" data-coin="signals"></div></div>
+      <div><label for="sig-fee">Fee per trade (%)</label><input id="sig-fee" type="number" step="0.01" min="0" class="feebox"></div></div>
+    <div id="sig-out"></div>
+  </section>
+
+  <section class="panel" id="p-snapshot">
+    <h2>📈 Coin snapshot</h2>
+    <p class="intro">Where a coin stands today: recent moves, how bumpy it is, and its trend lines.</p>
+    <div class="controls"><div><label>Coin</label><div class="chips" data-coin="snapshot"></div></div></div>
+    <div id="snap-out"></div>
+  </section>
+
+  <section class="panel" id="p-compare">
+    <h2>📊 Compare coins</h2>
+    <p class="intro">How several coins did over the same period: returns, swings, drops, and how closely they move together.</p>
+    <div class="controls"><div><label>Coins (pick 2–5)</label><div class="chips" id="cmp-coins"></div></div>
+      <div><label for="cmp-period">Period</label><select id="cmp-period"><option value="90">90 days</option><option value="180">180 days</option><option value="365" selected>1 year</option><option value="700">2 years</option></select></div></div>
+    <div id="cmp-out"></div>
+  </section>
+
+  <section class="panel" id="p-dca">
+    <h2>💰 DCA vs. lump sum</h2>
+    <p class="intro">What regular buying (dollar-cost averaging) would be worth today, compared with putting the same total in all at once on the first day.</p>
+    <div class="controls"><div><label>Coin</label><div class="chips" data-coin="dca"></div></div></div>
+    <div class="controls">
+      <div><label for="dca-amt">Amount each time ($)</label><input id="dca-amt" type="number" value="50" min="1"></div>
+      <div><label for="dca-freq">How often</label><select id="dca-freq"><option>Weekly</option><option>Every 2 weeks</option><option>Monthly</option></select></div>
+      <div><label for="dca-start">Start</label><select id="dca-start"><option value="182">6 months ago</option><option value="365" selected>1 year ago</option><option value="700">2 years ago</option></select></div>
+      <div><label for="dca-fee">Fee per purchase (%)</label><input id="dca-fee" type="number" step="0.01" min="0" class="feebox"></div>
+    </div>
+    <div id="dca-out"></div>
+  </section>
+
+  <section class="panel" id="p-position">
+    <h2>🧮 Position size & risk</h2>
+    <p class="intro">How much to buy so that, if your stop-loss is hit, you lose only the share of your account you chose.</p>
+    <div class="controls">
+      <div><label for="ps-acct">Account size ($)</label><input id="ps-acct" type="number" value="5000"></div>
+      <div><label for="ps-risk">Risk per trade (% of account)</label><input id="ps-risk" type="number" value="1" step="0.1"></div>
+      <div><label for="ps-coin">Fill prices from a coin</label><select id="ps-coin"><option value="">(type my own)</option></select></div>
+    </div>
+    <div class="controls">
+      <div><label for="ps-entry">Entry price</label><input id="ps-entry" type="number" value="100" step="any"></div>
+      <div><label for="ps-stop">Stop-loss price</label><input id="ps-stop" type="number" value="95" step="any"></div>
+      <div><label for="ps-target">Target price (optional)</label><input id="ps-target" type="number" value="110" step="any"></div>
+      <div><label for="ps-fee">Fee per trade (%)</label><input id="ps-fee" type="number" step="0.01" min="0" class="feebox"></div>
+    </div>
+    <div id="ps-out"></div>
+  </section>
+
+  <section class="panel" id="p-exchanges">
+    <h2>🏦 Compare exchanges</h2>
+    <p class="intro">A coin's latest price on Coinbase, Kraken, Binance and Binance.US, the gap between them, and each exchange's basic trading fee.</p>
+    <div class="controls"><div><label>Coin</label><div class="chips" data-coin="exchanges"></div></div>
+      <div><button class="chip" id="exq-refresh">↻ Refresh</button></div></div>
+    <div id="exq-out"></div>
+  </section>
+
+  <div class="card" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:space-between">
+    <div><b>Paying for a bot or signal group?</b><div style="color:var(--sub);font-size:14px">Test whether its calls actually beat holding, after fees, plus a luck test.</div></div>
+    <a class="cta" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Check a strategy, free →</a>
+  </div>
+</main>
+<footer>Research tool only, not investment advice. It describes past prices; it does not predict them or recommend buying or selling anything.<br>
+  <a href="index.html">Home</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · © 2026 Linh Phi</footer>
+
+<script>
+(function () {
+"use strict";
+const COINS = ["BTC","ETH","XRP","SOL","DOGE","ADA","LINK","AVAX","LTC","DOT","BCH","SHIB"];
+const FEES = { "Coinbase": 0.90, "Kraken": 0.80, "Binance": 0.10, "Binance.US": 0.02 };
+const FEE_NOTES = {
+  "Coinbase": "Coinbase Advanced, US, lowest tier: 0.50% maker / 0.90% taker.",
+  "Kraken": "Kraken Pro, tier 1: 0.40% maker / 0.80% taker. Kraken provides about 2 years of daily prices.",
+  "Binance": "Binance regular user: 0.10% maker / 0.10% taker. Prices in USDT. Binance.com isn't available to US residents.",
+  "Binance.US": "Binance.US: 0% maker / 0.02% taker." };
+const QUOTE = { "Coinbase": "USD", "Kraken": "USD", "Binance": "USDT", "Binance.US": "USD" };
+const EXCHANGES = Object.keys(FEES);
+const DISC = "Research tool only, not investment advice. It describes past prices; it does not predict them or recommend buying or selling anything.";
+const PALETTE = ["#c8374b","#2b6cb0","#1f9d55","#b7791f","#6b46c1","#16181d"];
+const DAY = 86400;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+
+// ------------------------------------------------------------ formatting
+function money(x) {
+  if (!isFinite(x)) return "–";
+  if (Math.abs(x) >= 1000) return "$" + Math.round(x).toLocaleString("en-US");
+  if (Math.abs(x) >= 1) return "$" + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return "$" + x.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+}
+function pct(x, d = 1, sign = true) { if (!isFinite(x)) return "–"; const s = (x * 100).toFixed(d) + "%"; return sign && x > 0 ? "+" + s : s; }
+const tone = (x) => (x > 0 ? "up" : x < 0 ? "down" : "");
+const metric = (l, v, s, t) => `<div class="metric"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div>${s ? `<div class="s ${t || ""}">${esc(s)}</div>` : ""}</div>`;
+const note = (t, w) => `<div class="note${w ? " warn" : ""}">${t}</div>`;
+const disc = (extra) => `<p class="disc">${esc(extra)} ${DISC}</p>`;
+
+// ------------------------------------------------------------ prices (fetched by the visitor's browser)
+const cache = new Map();
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (r.status === 451) throw new Error("this exchange blocks visitors from your location");
+  if (!r.ok) throw new Error("not found or unavailable (error " + r.status + ")");
+  return r.json();
+}
+const krakenBase = (c) => ({ BTC: "XBT", DOGE: "XDG" }[c] || c);
+
+async function getDaily(ex, coin, days) {
+  const key = ex + coin + days;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.d;
+  const today = Math.floor(Date.now() / 1000 / DAY) * DAY;   // start of today's unfinished candle
+  const start = today - days * DAY;
+  const rows = new Map();
+  try {
+    if (ex === "Coinbase") {
+      let end = today;
+      while (end > start) {
+        const s = Math.max(start, end - 300 * DAY);
+        const b = await getJSON(`https://api.exchange.coinbase.com/products/${coin}-USD/candles?granularity=86400&start=${new Date(s * 1000).toISOString()}&end=${new Date((end - 1) * 1000).toISOString()}`);
+        if (!b.length) break;
+        b.forEach((r) => { if (r[0] < today) rows.set(r[0], +r[4]); });
+        end = s;
+      }
+    } else if (ex === "Kraken") {
+      const j = await getJSON(`https://api.kraken.com/0/public/OHLC?pair=${krakenBase(coin)}USD&interval=1440&since=${start}`);
+      if (j.error && j.error.length) throw new Error(j.error.join("; "));
+      const k = Object.keys(j.result).find((x) => x !== "last");
+      j.result[k].forEach((r) => { if (r[0] < today && r[0] >= start) rows.set(r[0], +r[4]); });
+    } else {
+      const base = ex === "Binance" ? "https://data-api.binance.vision/api/v3" : "https://api.binance.us/api/v3";
+      const sym = coin + (ex === "Binance" ? "USDT" : "USD");
+      let t = start * 1000;
+      for (;;) {
+        const b = await getJSON(`${base}/klines?symbol=${sym}&interval=1d&startTime=${t}&limit=1000`);
+        if (!Array.isArray(b)) throw new Error(b.msg || "not traded there");
+        b.forEach((r) => { const s = Math.floor(r[0] / 1000); if (s < today) rows.set(s, +r[4]); });
+        if (b.length < 1000) break;
+        t = b[b.length - 1][0] + DAY * 1000;
+      }
+    }
+  } catch (e) {
+    const m = e instanceof TypeError ? "your browser couldn't reach it" : e.message;
+    throw new Error(`${ex}: ${coin} ${m}`);
+  }
+  const sorted = [...rows.entries()].sort((a, b) => a[0] - b[0]);
+  if (!sorted.length) throw new Error(`${ex}: no prices found for ${coin}`);
+  const d = { times: sorted.map((r) => r[0] * 1000), closes: sorted.map((r) => r[1]) };
+  cache.set(key, { at: Date.now(), d });
+  return d;
+}
+
+async function spot(ex, coin) {
+  if (ex === "Coinbase") return +(await getJSON(`https://api.exchange.coinbase.com/products/${coin}-USD/ticker`)).price;
+  if (ex === "Kraken") {
+    const j = await getJSON(`https://api.kraken.com/0/public/Ticker?pair=${krakenBase(coin)}USD`);
+    if (j.error && j.error.length) throw new Error(j.error.join("; "));
+    return +Object.values(j.result)[0].c[0];
+  }
+  const base = ex === "Binance" ? "https://data-api.binance.vision/api/v3" : "https://api.binance.us/api/v3";
+  const j = await getJSON(`${base}/ticker/price?symbol=${coin}${ex === "Binance" ? "USDT" : "USD"}`);
+  if (!j.price) throw new Error(j.msg || "not traded there");
+  return +j.price;
+}
+
+async function fearGreed() { try { const j = await getJSON("https://api.alternative.me/fng/?limit=1"); return +j.data[0].value; } catch (e) { return null; } }
+
+// ------------------------------------------------------------ calculations (same as the app's research tools)
+function sma(c, n) { const o = []; let s = 0; c.forEach((v, i) => { s += v; if (i >= n) s -= c[i - n]; o.push(i >= n - 1 ? s / n : NaN); }); return o; }
+function ema(c, span) { const a = 2 / (span + 1), o = []; c.forEach((v, i) => o.push(i === 0 ? v : a * v + (1 - a) * o[i - 1])); return o; }
+function rsi(c, n = 14) {
+  const a = 1 / n; let up = 0, dn = 0; const o = [NaN];
+  for (let i = 1; i < c.length; i++) {
+    const d = c[i] - c[i - 1], g = Math.max(d, 0), l = Math.max(-d, 0);
+    if (i === 1) { up = g; dn = l; } else { up = a * g + (1 - a) * up; dn = a * l + (1 - a) * dn; }
+    o.push(dn === 0 ? NaN : 100 - 100 / (1 + up / dn));
+  }
+  return o;
+}
+function maxDD(c) { let p = -Infinity, w = 0; c.forEach((v) => { p = Math.max(p, v); w = Math.min(w, v / p - 1); }); return w; }
+function std(x) { if (x.length < 2) return 0; const m = x.reduce((s, v) => s + v, 0) / x.length; return Math.sqrt(x.reduce((s, v) => s + (v - m) ** 2, 0) / (x.length - 1)); }
+const rets = (c) => c.slice(1).map((v, i) => v / c[i] - 1);
+function annVol(c) { const r = []; for (let i = 1; i < c.length; i++) r.push(Math.log(c[i] / c[i - 1])); return std(r) * Math.sqrt(365); }
+const chg = (c, d) => (c.length > d ? c[c.length - 1] / c[c.length - 1 - d] - 1 : NaN);
+const fgLabel = (v) => (v < 25 ? "Extreme fear" : v < 45 ? "Fear" : v <= 55 ? "Neutral" : v <= 75 ? "Greed" : "Extreme greed");
+function corr(a, b) {
+  const n = Math.min(a.length, b.length), x = a.slice(-n), y = b.slice(-n);
+  const mx = x.reduce((s, v) => s + v, 0) / n, my = y.reduce((s, v) => s + v, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; syy += (y[i] - my) ** 2; }
+  return sxy / Math.sqrt(sxx * syy);
+}
+
+function indicatorSignals(c, fee) {
+  const L = c.length, last = L - 1;
+  const m20 = sma(c, 20), m50 = sma(c, 50), m200 = sma(c, 200), e12 = ema(c, 12), e26 = ema(c, 26);
+  const macd = e12.map((v, i) => v - e26[i]), sig = ema(macd, 9), r = rsi(c);
+  const gt = (a, b) => a.map((v, i) => (v > b[i] ? 1 : 0));
+  let h = 0; const rsiPos = r.map((v) => { if (!isNaN(v)) { if (h === 0 && v < 30) h = 1; else if (h === 1 && v > 50) h = 0; } return h; });
+  const rules = [
+    ["RSI (14)", `${r[last].toFixed(0)} · ` + (r[last] < 30 ? "oversold (below 30)" : r[last] > 70 ? "overbought (above 70)" : "neutral (30–70)"), "Buy when RSI < 30, sell when back above 50", rsiPos],
+    ["Short trend: 20 vs 50-day", m20[last] > m50[last] ? "20-day above 50-day (up)" : "20-day below 50-day (down)", "Hold while 20-day > 50-day", gt(m20, m50)],
+    ["Long trend: 50 vs 200-day", m50[last] > m200[last] ? "Above, a “golden cross” (up)" : "Below, a “death cross” (down)", "Hold while 50-day > 200-day", gt(m50, m200)],
+    ["Price vs 200-day average", `${pct(c[last] / m200[last] - 1, 0)} ${c[last] > m200[last] ? "above" : "below"}`, "Hold while price > 200-day", gt(c, m200)],
+    ["MACD (12, 26, 9)", macd[last] > sig[last] ? "MACD above its signal line (up)" : "MACD below its signal line (down)", "Hold while MACD > signal line", gt(macd, sig)],
+  ];
+  const start = Math.max(1, L - 730), end = L - 1, fwd = (i) => c[i + 1] / c[i] - 1;
+  let he = 1; const holdCurve = [];
+  for (let i = start; i < end; i++) { he *= 1 + fwd(i); holdCurve.push(1000 * he); }
+  const holdTotal = he - 1 - fee;
+  const rows = rules.map(([name, now, rule, pos]) => {
+    let eq = 1, pk = 1, dd = 0, trades = 0, prev = 0; const curve = [];
+    for (let i = start; i < end; i++) {
+      const p = pos[i], turn = i === start ? Math.abs(p) : Math.abs(p - prev);
+      if (turn > 0) trades++;
+      eq *= 1 + p * fwd(i) - turn * fee; pk = Math.max(pk, eq); dd = Math.min(dd, eq / pk - 1); curve.push(1000 * eq); prev = p;
+    }
+    return { name, now, rule, follow: 1000 * eq, hold: 1000 * (1 + holdTotal), beat: eq - 1 > holdTotal, trades, dd, curve };
+  });
+  return { rows, holdCurve, years: (end - start) / 365 };
+}
+
+// ------------------------------------------------------------ chart
+function chart(series, opts = {}) {
+  const W = 900, H = opts.h || 280, padR = 70, padL = 4, padT = 10, padB = 10, log = !!opts.log;
+  const tf = (v) => (log ? Math.log(v) : v);
+  const all = series.flatMap((s) => s.values.filter((v) => isFinite(v) && (!log || v > 0)).map(tf));
+  if (all.length < 2) return "";
+  const lo = Math.min(...all), hi = Math.max(...all), n = Math.max(...series.map((s) => s.values.length));
+  const x = (i) => padL + (i / Math.max(1, n - 1)) * (W - padL - padR);
+  const y = (v) => padT + (1 - (tf(v) - lo) / (hi - lo || 1)) * (H - padT - padB);
+  const ticks = [0, 0.5, 1].map((f) => (log ? Math.exp(lo + f * (hi - lo)) : lo + f * (hi - lo)));
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none" style="height:${H}px;display:block" role="img" aria-label="${esc(opts.label || "chart")}">`;
+  ticks.forEach((t) => { svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(t)}" y2="${y(t)}" stroke="#e6e8ee"/><text x="${W - padR + 6}" y="${y(t) + 4}" font-size="12" fill="#7a808d">${esc(money(t))}</text>`; });
+  series.forEach((s) => {
+    const off = n - s.values.length;
+    const pts = s.values.map((v, i) => (isFinite(v) && (!log || v > 0) ? `${x(i + off).toFixed(1)},${y(v).toFixed(1)}` : null)).filter(Boolean).join(" ");
+    svg += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="${s.dashed ? 1.5 : 2}" ${s.dashed ? 'stroke-dasharray="5,4"' : ""} vector-effect="non-scaling-stroke"/>`;
+  });
+  svg += "</svg>";
+  const legend = series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
+  return `<div class="card">${opts.title ? `<b>${esc(opts.title)}</b>` : ""}${svg}${legend}</div>`;
+}
+
+// ------------------------------------------------------------ UI plumbing
+const state = { ex: "Coinbase", coin: { signals: "BTC", snapshot: "BTC", dca: "BTC", exchanges: "BTC" }, cmp: ["BTC", "ETH", "XRP"] };
+const TOOLS = [["signals", "🚦 Indicator signals"], ["snapshot", "📈 Coin snapshot"], ["compare", "📊 Compare coins"],
+               ["dca", "💰 DCA vs. lump sum"], ["position", "🧮 Position size"], ["exchanges", "🏦 Compare exchanges"]];
+let current = "signals";
+const loading = (el, what) => { el.innerHTML = `<div class="loading">⏳ ${esc(what || "Loading prices…")}</div>`; };
+const fail = (el, e) => { el.innerHTML = note(`Couldn't load prices: ${esc(e.message)}. Try another coin, or pick another exchange under “Prices from”.`, true); };
+let token = 0;   // ignore results from older requests
+
+function renderChips(el, selected, onPick) {
+  el.innerHTML = COINS.map((c) => `<button class="chip${selected.includes(c) ? " on" : ""}" data-c="${c}">${c}</button>`).join("");
+  el.querySelectorAll("button").forEach((b) => b.onclick = () => onPick(b.dataset.c));
+}
+function setFees() { document.querySelectorAll(".feebox").forEach((i) => i.value = FEES[state.ex]); $("exnote").textContent = FEE_NOTES[state.ex] + " Fees are the lowest tier for market orders (checked Dec 2026); yours may be lower."; }
+
+async function runSignals() {
+  const el = $("sig-out"), t = ++token, coin = state.coin.signals, fee = (+$("sig-fee").value || 0) / 100;
+  loading(el);
+  try {
+    const d = await getDaily(state.ex, coin, 1000); if (t !== token) return;
+    if (d.closes.length < 260) { el.innerHTML = note("Needs at least about 9 months of daily prices.", true); return; }
+    const { rows, holdCurve, years } = indicatorSignals(d.closes, fee);
+    const beat = rows.filter((r) => r.beat).length;
+    let h = note(`<b>${beat} of ${rows.length}</b> indicators beat simply holding ${coin} over the last ${years >= 1.9 ? "2 years" : years.toFixed(1) + " years"} after fees. A reading like “up” or “oversold” only describes the chart; check its track record before trusting it.`);
+    h += `<div class="card scroll"><table><tr><th>Indicator</th><th style="text-align:left">What it says now</th><th>$1,000 following</th><th>Just holding</th><th>Beat holding?</th><th>Trades</th><th>Biggest drop</th></tr>` +
+      rows.map((r) => `<tr><td><b>${esc(r.name)}</b><div class="disc" style="margin:2px 0 0">${esc(r.rule)}</div></td><td style="text-align:left">${esc(r.now)}</td><td>${money(r.follow)}</td><td>${money(r.hold)}</td><td class="${r.beat ? "up" : "down"}"><b>${r.beat ? "✅ Yes" : "❌ No"}</b></td><td>${r.trades}</td><td>${pct(r.dd, 0)}</td></tr>`).join("") + "</table></div>";
+    h += chart([{ name: "Just holding", values: holdCurve, color: PALETTE[5], dashed: true }, ...rows.map((r, i) => ({ name: r.name.split(":")[0], values: r.curve, color: PALETTE[i] }))], { title: "Growth of $1,000 for each rule", log: true, label: "growth chart" });
+    h += note(`Want to test any rule in depth, with a luck test? <a href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Try the Strategy Checker →</a>`);
+    el.innerHTML = h + disc(`${coin} daily closes from ${state.ex}. Each rule is in the coin or in cash (no shorting), acts at the daily close, and pays ${(fee * 100).toFixed(2)}% per trade.`);
+  } catch (e) { if (t === token) fail(el, e); }
+}
+
+async function runSnapshot() {
+  const el = $("snap-out"), t = ++token, coin = state.coin.snapshot;
+  loading(el);
+  try {
+    const [d, fg] = await Promise.all([getDaily(state.ex, coin, 600), fearGreed()]); if (t !== token) return;
+    const c = d.closes; if (c.length < 30) { el.innerHTML = note("Not enough price history for this coin yet.", true); return; }
+    const last = c[c.length - 1], yr = c.slice(-365);
+    let h = `<div class="metrics">${metric("Last daily close", money(last), pct(chg(c, 1)) + " vs day before", tone(chg(c, 1)))}${metric("7 days", pct(chg(c, 7)))}${metric("30 days", pct(chg(c, 30)))}${metric("1 year", pct(chg(c, 365)))}` +
+      `${metric("Volatility (30d, yearly)", pct(annVol(c.slice(-31)), 0, false), "Bitcoin is often 40–70%")}${metric("Biggest drop (1 yr)", pct(maxDD(yr), 0))}${metric("Below 1-yr high", pct(last / Math.max(...yr) - 1, 0))}` +
+      `${fg != null ? metric("Market mood (Fear & Greed)", String(fg), fgLabel(fg)) : ""}</div>`;
+    h += chart([{ name: "Price", values: yr, color: PALETTE[5] }, { name: "50-day average", values: sma(c, 50).slice(-365), color: PALETTE[0] }, { name: "200-day average", values: sma(c, 200).slice(-365), color: PALETTE[1] }], { title: "Last year, with trend lines", label: "price chart" });
+    el.innerHTML = h + disc(`${coin} daily closes from ${state.ex} (UTC days).`);
+  } catch (e) { if (t === token) fail(el, e); }
+}
+
+async function runCompare() {
+  const el = $("cmp-out"), t = ++token, days = +$("cmp-period").value, picks = state.cmp.slice();
+  if (picks.length < 2) { el.innerHTML = note("Pick at least two coins."); return; }
+  loading(el);
+  const got = [], skipped = [];
+  await Promise.all(picks.map(async (c) => { try { got.push({ coin: c, ...(await getDaily(state.ex, c, days + 5)) }); } catch (e) { skipped.push(c); } }));
+  if (t !== token) return;
+  got.sort((a, b) => picks.indexOf(a.coin) - picks.indexOf(b.coin));
+  let common = null; got.forEach((d) => { const s = new Set(d.times); common = common ? new Set([...common].filter((x) => s.has(x))) : s; });
+  const dates = [...(common || [])].sort((a, b) => a - b).slice(-days);
+  const data = got.map((d) => ({ coin: d.coin, c: dates.map((x) => d.closes[d.times.indexOf(x)]) }));
+  if (data.length < 2 || dates.length < 20) { el.innerHTML = note("Not enough overlapping price history for these coins" + (skipped.length ? ` (couldn't load ${skipped.join(", ")} from ${state.ex})` : "") + ".", true); return; }
+  let h = skipped.length ? note(`Skipped ${esc(skipped.join(", "))}: not available on ${state.ex}.`, true) : "";
+  h += chart(data.map((d, i) => ({ name: d.coin, values: d.c.map((v) => (v / d.c[0]) * 1000), color: PALETTE[i] })), { title: "Growth of $1,000 put into each coin", label: "growth chart" });
+  h += `<div class="card scroll"><b>Stats</b><table><tr><th></th><th>Return</th><th>Volatility (yearly)</th><th>Biggest drop</th><th>Best day</th><th>Worst day</th></tr>` +
+    data.map((d) => { const r = rets(d.c); return `<tr><td><b>${d.coin}</b></td><td>${pct(d.c[d.c.length - 1] / d.c[0] - 1)}</td><td>${pct(std(r) * Math.sqrt(365), 0, false)}</td><td>${pct(maxDD(d.c), 0)}</td><td>${pct(Math.max(...r))}</td><td>${pct(Math.min(...r))}</td></tr>`; }).join("") + "</table></div>";
+  h += `<div class="card scroll"><b>How closely they move together</b> <span class="disc">(1.00 = always together, 0 = unrelated)</span><table><tr><th></th>${data.map((d) => `<th>${d.coin}</th>`).join("")}</tr>` +
+    data.map((a) => `<tr><td><b>${a.coin}</b></td>${data.map((b) => { const v = corr(rets(a.c), rets(b.c)); return `<td style="background:rgba(200,55,75,${Math.max(0, v) * 0.35})">${v.toFixed(2)}</td>`; }).join("")}</tr>`).join("") + "</table></div>";
+  el.innerHTML = h + disc(`Daily closes from ${state.ex}.`);
+}
+
+async function runDca() {
+  const el = $("dca-out"), t = ++token, coin = state.coin.dca, amount = +$("dca-amt").value, freq = $("dca-freq").value,
+    days = +$("dca-start").value, fee = (+$("dca-fee").value || 0) / 100;
+  if (!(amount > 0)) { el.innerHTML = note("Enter an amount above $0.", true); return; }
+  loading(el);
+  try {
+    const d = await getDaily(state.ex, coin, days); if (t !== token) return;
+    const times = d.times, c = d.closes; if (c.length < 10) { el.innerHTML = note("Not enough price history from that start date.", true); return; }
+    const buys = []; let tt = new Date(times[0]);
+    while (tt.getTime() <= times[times.length - 1]) {
+      const idx = times.findIndex((x) => x >= tt.getTime()); if (idx >= 0 && !buys.includes(idx)) buys.push(idx);
+      tt = freq === "Monthly" ? new Date(Date.UTC(tt.getUTCFullYear(), tt.getUTCMonth() + 1, tt.getUTCDate())) : new Date(tt.getTime() + (freq === "Weekly" ? 7 : 14) * DAY * 1000);
+    }
+    let units = 0, inv = 0, bi = 0; const dv = [], il = [], total = amount * buys.length, lu = total * (1 - fee) / c[0];
+    for (let i = 0; i < c.length; i++) { while (bi < buys.length && buys[bi] === i) { units += amount * (1 - fee) / c[i]; inv += amount; bi++; } dv.push(units * c[i]); il.push(inv); }
+    const lv = c.map((p) => lu * p), dEnd = dv[dv.length - 1], lEnd = lv[lv.length - 1];
+    let h = `<div class="metrics">${metric("Total put in", money(total), buys.length + " purchases")}${metric("DCA worth today", money(dEnd), pct(dEnd / total - 1), tone(dEnd - total))}${metric("Lump sum worth today", money(lEnd), pct(lEnd / total - 1), tone(lEnd - total))}${metric("Average DCA buy price", money(total * (1 - fee) / units), "now " + money(c[c.length - 1]))}</div>`;
+    h += note(`Over this period, <b>${dEnd > lEnd ? "DCA" : "the lump sum"}</b> ended higher. That depends on the dates: lump sums tend to win in rising markets, DCA in falling or choppy ones.`);
+    h += chart([{ name: "DCA value", values: dv, color: PALETTE[0] }, { name: "Lump sum value", values: lv, color: PALETTE[1] }, { name: "Money put in (DCA)", values: il, color: PALETTE[5], dashed: true }], { title: "Value over time", label: "DCA chart" });
+    el.innerHTML = h + disc(`${coin} daily closes from ${state.ex}; each purchase at that day's close, ${(fee * 100).toFixed(2)}% fee.`);
+  } catch (e) { if (t === token) fail(el, e); }
+}
+
+function runPosition() {
+  const el = $("ps-out"), account = +$("ps-acct").value, risk = +$("ps-risk").value / 100, entry = +$("ps-entry").value,
+    stop = +$("ps-stop").value, target = +$("ps-target").value, fee = (+$("ps-fee").value || 0) / 100;
+  if (!(stop < entry)) { el.innerHTML = note("For a buy, the stop-loss must be below the entry price.", true); return; }
+  const rd = account * risk, units = rd / (entry - stop + entry * fee + stop * fee), size = units * entry;
+  let h = `<div class="metrics">${metric("Buy this many coins", Number(units.toPrecision(6)).toLocaleString("en-US", { maximumFractionDigits: 8 }))}${metric("Position size", money(size), pct(size / account, 0, false) + " of your account")}${metric("Loss if the stop is hit (with fees)", money(rd), pct(risk, 1, false) + " of account")}`;
+  if (target > entry) { const g = units * (target - entry) - units * (entry + target) * fee; h += metric("Profit if the target is hit (after fees)", money(g), `reward : risk = ${(g / rd).toFixed(1)} : 1`); }
+  h += "</div>";
+  if (size > account) h += note(`This position (${money(size)}) is bigger than your account. With a tight stop, you'd need borrowed money (leverage) to take it. Consider a wider stop or a smaller risk %.`, true);
+  el.innerHTML = h + disc("Assumes the stop fills at your price; in fast markets it can fill lower (slippage).");
+}
+
+async function runExchanges() {
+  const el = $("exq-out"), t = ++token, coin = state.coin.exchanges;
+  loading(el, "Getting live prices…");
+  const rows = await Promise.all(EXCHANGES.map(async (x) => { try { return { x, p: await spot(x, coin) }; } catch (e) { return { x, p: NaN, err: e instanceof TypeError ? "couldn't reach it from your browser" : e.message }; } }));
+  if (t !== token) return;
+  const ok = rows.filter((r) => isFinite(r.p));
+  if (!ok.length) { el.innerHTML = note(`Couldn't load ${coin} prices from any exchange right now. Try again in a minute.`, true); return; }
+  const ps = ok.map((r) => r.p).sort((a, b) => a - b), mid = ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length / 2 - 1] + ps[ps.length / 2]) / 2;
+  let h = `<div class="card scroll"><table><tr><th>Exchange</th><th>Price</th><th>Quoted in</th><th>vs. middle price</th><th>Basic fee (taker)</th><th style="text-align:left">Note</th></tr>` +
+    rows.map((r) => `<tr><td><b>${r.x}</b></td><td>${money(r.p)}</td><td>${QUOTE[r.x]}</td><td>${isFinite(r.p) ? pct(r.p / mid - 1, 2) : "–"}</td><td>${FEES[r.x].toFixed(2)}%</td><td style="text-align:left;color:var(--sub)">${esc(r.err || "")}</td></tr>`).join("") + "</table></div>";
+  if (ok.length > 1) {
+    const lo = ok.reduce((a, b) => (b.p < a.p ? b : a)), hi = ok.reduce((a, b) => (b.p > a.p ? b : a));
+    h += note(`Biggest gap: ${lo.x} ${money(lo.p)} vs ${hi.x} ${money(hi.p)} (${pct(hi.p / lo.p - 1, 2)}). Buying on one and selling on the other would cost about ${(FEES[lo.x] + FEES[hi.x]).toFixed(2)}% in basic fees, plus transfer time and costs, so small gaps usually aren't worth chasing.`);
+  }
+  el.innerHTML = h + `<p class="disc">Fees: lowest tier, market orders, checked Dec 2026; yours may be lower. Binance quotes prices in USDT (a dollar stablecoin), which can differ slightly from USD. Binance.com isn't available to US residents; US traders use Binance.US. Checked ${new Date().toLocaleTimeString()}. ${DISC}</p>`;
+}
+
+const RUN = { signals: runSignals, snapshot: runSnapshot, compare: runCompare, dca: runDca, position: runPosition, exchanges: runExchanges };
+
+function show(tool) {
+  if (!RUN[tool]) tool = "signals";
+  current = tool;
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.t === tool));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === "p-" + tool));
+  $("exrow").style.display = tool === "exchanges" || tool === "position" ? "none" : "";
+  if (location.hash !== "#" + tool) history.replaceState(null, "", "#" + tool);
+  RUN[tool]();
+}
+
+// tabs
+$("tabs").innerHTML = TOOLS.map(([k, l]) => `<button class="tab" data-t="${k}">${l}</button>`).join("");
+document.querySelectorAll(".tab").forEach((b) => b.onclick = () => show(b.dataset.t));
+// coin pickers
+document.querySelectorAll("[data-coin]").forEach((el) => {
+  const k = el.dataset.coin;
+  const draw = () => renderChips(el, [state.coin[k]], (c) => { state.coin[k] = c; draw(); RUN[k](); });
+  draw();
+});
+const drawCmp = () => renderChips($("cmp-coins"), state.cmp, (c) => {
+  state.cmp = state.cmp.includes(c) ? state.cmp.filter((x) => x !== c) : state.cmp.length >= 5 ? state.cmp : [...state.cmp, c];
+  drawCmp(); runCompare();
+});
+drawCmp();
+$("ps-coin").innerHTML += COINS.map((c) => `<option>${c}</option>`).join("");
+$("ps-coin").onchange = async () => {
+  const c = $("ps-coin").value; if (!c) return;
+  try { const p = await spot("Coinbase", c), r = (x) => Number(x.toPrecision(6)); $("ps-entry").value = r(p); $("ps-stop").value = r(p * 0.95); $("ps-target").value = r(p * 1.1); runPosition(); }
+  catch (e) { $("ps-out").innerHTML = note("Couldn't load the price: " + esc(e.message), true); }
+};
+// inputs re-run their tool
+[["sig-fee", runSignals], ["cmp-period", runCompare], ["dca-amt", runDca], ["dca-freq", runDca], ["dca-start", runDca], ["dca-fee", runDca],
+ ["ps-acct", runPosition], ["ps-risk", runPosition], ["ps-entry", runPosition], ["ps-stop", runPosition], ["ps-target", runPosition], ["ps-fee", runPosition]]
+  .forEach(([id, fn]) => { $(id).addEventListener("change", fn); if ($(id).tagName === "INPUT" && id.startsWith("ps-")) $(id).addEventListener("input", fn); });
+$("exq-refresh").onclick = runExchanges;
+$("exchange").onchange = () => { state.ex = $("exchange").value; setFees(); show(current); };
+window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+setFees();
+show(location.hash.slice(1) || "signals");
+})();
+</script>
+<style>
+  #sc-bot-btn { position:fixed; right:20px; bottom:20px; width:58px; height:58px; border-radius:50%; border:none;
+    background:#c8374b; color:#fff; font-size:26px; cursor:pointer; box-shadow:0 6px 20px rgba(0,0,0,.18); z-index:9999; }
+  #sc-bot { position:fixed; right:20px; bottom:90px; width:360px; max-width:calc(100vw - 32px); height:520px;
+    max-height:calc(100vh - 120px); background:#fff; border:1px solid #e6e8ee; border-radius:16px;
+    box-shadow:0 12px 40px rgba(0,0,0,.18); display:none; flex-direction:column; overflow:hidden; z-index:9999;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  #sc-bot.open { display:flex; }
+  #sc-bot header { background:#16181d; color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; height:auto; border:none; }
+  #sc-bot header b { font-size:15px; } #sc-bot header span { font-size:12px; opacity:.75; display:block; }
+  #sc-bot header button { background:none; border:none; color:#fff; font-size:20px; cursor:pointer; }
+  #sc-msgs { flex:1; overflow-y:auto; padding:14px; background:#fafbfc; }
+  .sc-m { max-width:85%; padding:10px 12px; border-radius:12px; margin:6px 0; font-size:14px; line-height:1.45; white-space:pre-line; }
+  .sc-bot-m { background:#fff; border:1px solid #e6e8ee; }
+  .sc-user-m { background:#c8374b; color:#fff; margin-left:auto; }
+  .sc-m a { color:#c8374b; } .sc-user-m a { color:#fff; }
+  #sc-chips { padding:8px 10px 0; display:flex; flex-wrap:wrap; gap:6px; background:#fff; border-top:1px solid #e6e8ee; }
+  #sc-chips button { border:1px solid #e6e8ee; background:#fff; border-radius:16px; padding:5px 10px; font-size:12.5px; cursor:pointer; }
+  #sc-chips button:hover { border-color:#c8374b; color:#c8374b; }
+  #sc-form { display:flex; gap:8px; padding:10px; background:#fff; }
+  #sc-input { flex:1; border:1px solid #e6e8ee; border-radius:10px; padding:10px; font-size:14px; }
+  #sc-form button { background:#c8374b; color:#fff; border:none; border-radius:10px; padding:0 14px; font-weight:600; cursor:pointer; }
+  #sc-note { font-size:11px; color:#5b6170; padding:0 12px 10px; background:#fff; }
+</style>
+
+<button id="sc-bot-btn" aria-label="Ask a question">💬</button>
+<div id="sc-bot" role="dialog" aria-label="Strategy Checker help">
+  <header><div><b>🧪 Strategy Checker help</b><span>Instant answers to common questions</span></div>
+    <button id="sc-close" aria-label="Close">×</button></header>
+  <div id="sc-msgs"></div>
+  <div id="sc-chips"></div>
+  <form id="sc-form"><input id="sc-input" placeholder="Type a question…" autocomplete="off"><button>Send</button></form>
+  <div id="sc-note">Automated answers. Not investment advice.</div>
+</div>
+
+<script>
+(function () {
+  var APP = "https://strategy-checker.streamlit.app";
+  var EMAIL = "linhphi2018@gmail.com";
+  var FAQ = [
+    { q: "What is Strategy Checker?", w: 0.5, k: ["what is", "what does", "about", "explain", "purpose"],
+      a: "Strategy Checker tests a trading bot's or signal group's BUY/SELL calls on past prices. You see, after fees, whether following them beat simply holding the coin, plus a luck test." },
+    { q: "How does it work?", k: ["how does", "how it work", "work", "steps", "use it", "start", "get started"],
+      a: "1. Upload or paste the signals (date, coin, BUY/SELL/EXIT).\n2. We replay every trade on real exchange prices (Coinbase, Kraken, Binance or Binance.US), with fees.\n3. You get a verdict: $1,000 following the signals vs. $1,000 just holding.\n\nTry it: " + APP },
+    { q: "How much does it cost?", k: ["price", "pricing", "cost", "plan", "plans", "pay", "paid", "subscription", "how much", "$", "dollar", "free", "upgrade"],
+      a: "Free: last 30 days, verdict and chart.\nStarter $5/month: last 1 year + trade list.\nPlus $10/month: full history + trade list + CSV export.\nPro $15/month: everything, including the luck test.\n\nCancel anytime." },
+    { q: "What research tools are there?", k: ["tool", "tools", "research", "snapshot", "indicator", "indicators", "rsi", "macd", "golden cross", "moving average", "compare", "dca", "dollar cost", "lump sum", "position size", "stop loss", "stop-loss", "calculator", "buy signal", "sell signal", "chart"],
+      a: "Six free research tools, no sign-up:\n📈 Coin snapshot: price, trends, swings, Fear & Greed\n🚦 Indicator signals: what RSI/MACD/moving averages say now, and whether following them beat holding\n📊 Compare coins\n💰 DCA vs. lump sum\n🧮 Position size & risk\n🏦 Compare exchanges: one coin's price on 4 exchanges\n\nOpen them: " + APP + "/?tool=snapshot\n\nThey show facts, not buy/sell advice." },
+    { q: "What is the luck test?", k: ["luck", "random", "skill", "chance", "significant", "p-value"],
+      a: "We move the same trades to 500 random dates. If many random versions do as well, the result is probably luck. Under 5% suggests real skill; above 20% suggests luck. It's included in the Pro plan." },
+    { q: "What file format do I need?", k: ["csv", "file", "format", "upload", "template", "columns", "paste", "excel"],
+      a: "A CSV with a time column and a signal column (BUY, SELL, EXIT or HOLD). A coin column (BTC, ETH, XRP…) is optional. You can also paste signals as text. Download the template in the app: " + APP },
+    { q: "Which coins are supported?", k: ["coin", "coins", "bitcoin", "btc", "eth", "ethereum", "xrp", "solana", "sol", "doge", "token", "crypto", "stock", "stocks"],
+      a: "Any coin listed on Coinbase, Kraken, Binance or Binance.US, e.g. Bitcoin, Ethereum, XRP, Solana, Dogecoin. Stocks aren't supported yet." },
+    { q: "Is this investment advice?", w: 3, k: ["should i", "what should", "will it go", "go up", "go down", "going up", "going down", "predict", "forecast", "advice", "recommend", "should i buy", "should i sell", "which bot", "best bot", "make money", "profit", "guarantee"],
+      a: "No. Strategy Checker only measures how a set of signals would have performed in the past. It doesn't recommend any strategy, bot, signal provider or trade, and past results don't guarantee future ones." },
+    { q: "Do you store my data?", k: ["data", "privacy", "store", "save", "secure", "security", "safe", "personal"],
+      a: "Your signals are processed to produce your report and aren't saved after your session. Payments are handled by Stripe, so we never see your full card number. Details: privacy.html" },
+    { q: "How do I sign up or log in?", k: ["sign up", "signup", "login", "log in", "account", "register", "google"],
+      a: "Sign up free in one click with Google: " + APP + "/?signup=1\n\nNo password or card needed for the Free plan. You can also use the free check without an account. For a paid plan, sign up, then choose a plan; pay with the same email you signed up with." },
+    { q: "How do I cancel?", w: 1.5, k: ["cancel", "refund", "stop", "unsubscribe", "billing", "receipt", "charge"],
+      a: "Use the \"Manage subscription\" link in your Stripe receipt email, or email " + EMAIL + ". You keep your plan until the end of the month you paid for." },
+    { q: "I paid but don't see my plan", w: 2, k: ["paid but", "not upgraded", "still free", "plan not", "don't see", "doesnt show", "not showing", "upgrade not"],
+      a: "Refresh the app after a minute or two. Make sure you're logged in with the same email you paid with. Still stuck? Email " + EMAIL + " with your receipt." },
+    { q: "Is there a video?", k: ["video", "watch", "youtube", "tutorial", "demo"],
+      a: "Yes: a 6-minute explainer is on this page, just below the headline. Scroll up or tap \"Watch the video\"." },
+    { q: "Is there a phone app?", k: ["app", "iphone", "android", "phone", "mobile", "install", "download"],
+      a: "Yes! Open https://linhphi2018.github.io/crypto-updown/app.html on your phone. iPhone: tap Share → Add to Home Screen. Android: tap Install app." },
+    { q: "Which exchanges are supported?", w: 1.5, k: ["exchange", "exchanges", "kraken", "binance", "coinbase", "fee", "fees"],
+      a: "Prices can come from Coinbase, Kraken, Binance or Binance.US (pick under Prices from). The trading fee fills in with that exchange's basic rate, and you can change it. Kraken provides about 2 years of daily history; Binance prices are in USDT. The Compare exchanges tool shows a coin's price on all four side by side." },
+    { q: "Contact a person", k: ["contact", "email", "human", "person", "support", "help", "talk", "phone"],
+      a: "Email " + EMAIL + " and we'll get back to you, usually within a day." }
+  ];
+  var CHIPS = [0, 3, 2, 1, 5, 7, 10, 12];
+
+  var box = document.getElementById("sc-bot"), msgs = document.getElementById("sc-msgs"),
+      chips = document.getElementById("sc-chips"), input = document.getElementById("sc-input");
+
+  function esc(s) { return s.replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+  function linkify(s) {
+    return esc(s).replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+                 .replace(/([\w.+-]+@[\w-]+\.[\w.]+)/g, '<a href="mailto:$1">$1</a>')
+                 .replace(/\b(privacy\.html|terms\.html)\b/g, '<a href="$1">$1</a>');
+  }
+  function say(text, who) {
+    var d = document.createElement("div");
+    d.className = "sc-m " + (who === "user" ? "sc-user-m" : "sc-bot-m");
+    d.innerHTML = who === "user" ? esc(text) : linkify(text);
+    msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
+  }
+  function answer(text) {
+    var t = " " + text.toLowerCase() + " ", best = null, bestScore = 0;
+    FAQ.forEach(function (f) {
+      var s = 0;
+      f.k.forEach(function (k) { if (t.indexOf(k) !== -1) s += 2; });
+      s *= (f.w || 1);
+      if (s > bestScore) { bestScore = s; best = f; }
+    });
+    if (/^\s*(hi|hello|hey|hola|chao|xin chao)\b/.test(text.toLowerCase()) && bestScore === 0)
+      return "Hi! 👋 Ask me about pricing, how it works, file formats, privacy or cancelling.";
+    if (/thank/.test(t) && bestScore === 0) return "You're welcome! Anything else?";
+    return best ? best.a : "I'm not sure about that one. Email " + EMAIL + " and a person will help. You can also tap a question below.";
+  }
+  function ask(text) {
+    if (!text.trim()) return;
+    say(text, "user");
+    setTimeout(function () { say(answer(text), "bot"); }, 250);
+  }
+  CHIPS.forEach(function (i) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = FAQ[i].q;
+    b.onclick = function () { say(FAQ[i].q, "user"); setTimeout(function () { say(FAQ[i].a, "bot"); }, 250); };
+    chips.appendChild(b);
+  });
+  document.getElementById("sc-form").onsubmit = function (e) { e.preventDefault(); ask(input.value); input.value = ""; };
+  document.getElementById("sc-bot-btn").onclick = function () {
+    box.classList.toggle("open");
+    if (box.classList.contains("open")) {
+      if (!msgs.children.length) say("Hi! 👋 I can answer common questions about Strategy Checker. Tap one below or type your own.", "bot");
+      input.focus();
+    }
+  };
+  document.getElementById("sc-close").onclick = function () { box.classList.remove("open"); };
+})();
+</script>
+</body>
+</html>
