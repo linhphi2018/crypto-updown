@@ -1,0 +1,32 @@
+TITLE
+Did Your Crypto Trading Bot Actually Beat Holding? Test It Free (Strategy Checker)
+
+DESCRIPTION
+Paying for a crypto trading bot or a signal group? In about a minute, Strategy Checker shows whether following its BUY/SELL calls actually beat simply holding the coin, after fees, and whether the result could just be luck.
+
+▶ Try it free (no sign-up): https://strategy-checker.streamlit.app
+🌐 Website: https://linhphi2018.github.io/crypto-updown
+
+In this video:
+0:00 Did that bot beat holding?
+0:20 The problem with bot and signal-group results
+0:49 What we learned building an AI up/down model
+1:28 How Strategy Checker works
+2:13 Real example: 20/50-day moving average on Bitcoin
+2:52 The luck test (500 random dates)
+3:21 Green, yellow or red: the three verdicts
+3:40 5 free research tools
+4:51 Plans: Free, $5, $10, $15
+5:17 Honest by design
+5:42 Get started
+
+Plans: Free (last 30 days + all research tools), Starter $5/mo, Plus $10/mo, Pro $15/mo (adds the luck test). Cancel anytime.
+
+Strategy Checker is a research tool, not investment advice. It shows how signals would have performed in the past; past results don't guarantee future ones.
+
+Narration voice is AI-generated.
+
+#crypto #bitcoin #tradingbot #cryptotrading #backtesting #XRP #ethereum
+
+TAGS
+crypto trading bot, backtest crypto signals, bitcoin strategy, crypto signal group review, moving average strategy, DCA vs lump sum, position size calculator, strategy checker

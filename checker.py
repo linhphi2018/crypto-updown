@@ -21,6 +21,7 @@ import streamlit as st
 
 import forecast as fc
 import research
+import helpbot
 
 st.set_page_config(page_title="Strategy Checker — test before you trade", page_icon="🧪", layout="centered")
 
@@ -289,6 +290,7 @@ def example_signals(product="BTC-USD") -> pd.DataFrame:
 
 # ============================================================================ UI
 plan = access_panel()
+helpbot.sidebar()
 P = PLANS[plan]
 pro = plan == "pro"
 
@@ -307,6 +309,7 @@ if tool != research.TOOLS[0]:
 
 st.title("🧪 Strategy Checker")
 st.markdown("#### Test before you trade.")
+helpbot.video()
 st.write("Paying for a trading bot or a signal group? Upload its BUY/SELL calls and see, **after fees**, "
          "whether it actually beat simply holding the coin, and whether the result could just be luck.")
 

@@ -62,6 +62,7 @@
   <div class="wrap">
     <a class="logo" href="./">🧪 Strategy Checker</a>
     <nav>
+      <a href="#video">Video</a>
       <a href="#how">How it works</a>
       <a href="#tools">Research tools</a>
       <a href="#pricing">Pricing</a>
@@ -77,9 +78,23 @@
     <div class="ctas">
       <a class="btn" href="https://strategy-checker.streamlit.app" target="_blank" rel="noopener">Check a strategy free →</a>
       <a class="btn ghost" href="#example">See an example</a>
+      <a class="btn ghost" href="#video">▶ Watch the video</a>
     </div>
     <p class="small">No sign-up needed for the free check or the research tools. Bitcoin, Ethereum, XRP, Solana and other Coinbase-listed coins.</p>
   </div>
+
+  <section id="video">
+    <div class="wrap">
+      <h2>Watch: how it works in 6 minutes</h2>
+      <p class="sub">A quick walkthrough of the checker, a real Bitcoin example, the luck test and the free research tools.</p>
+      <video controls preload="none" playsinline poster="strategy-checker-thumbnail.jpg"
+             style="width:100%;max-width:960px;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.15);background:#000;display:block">
+        <source src="strategy-checker-explainer.mp4" type="video/mp4">
+        <track kind="captions" src="strategy-checker-explainer.vtt" srclang="en" label="English">
+        Your browser can't play this video. <a href="strategy-checker-explainer.mp4">Download it</a>.
+      </video>
+    </div>
+  </section>
 
   <section id="how">
     <div class="wrap">
@@ -281,10 +296,12 @@
       a: "Your signals are processed to produce your report and aren't saved after your session. Payments are handled by Stripe, so we never see your full card number. Details: privacy.html" },
     { q: "How do I sign up or log in?", k: ["sign up", "signup", "login", "log in", "account", "register", "google"],
       a: "No sign-up is needed for the free check. For a paid plan, click \"Log in with Google\" in the app's sidebar, then choose a plan. Pay with the same email you log in with." },
-    { q: "How do I cancel?", k: ["cancel", "refund", "stop", "unsubscribe", "billing", "receipt", "charge"],
+    { q: "How do I cancel?", w: 1.5, k: ["cancel", "refund", "stop", "unsubscribe", "billing", "receipt", "charge"],
       a: "Use the \"Manage subscription\" link in your Stripe receipt email, or email " + EMAIL + ". You keep your plan until the end of the month you paid for." },
     { q: "I paid but don't see my plan", w: 2, k: ["paid but", "not upgraded", "still free", "plan not", "don't see", "doesnt show", "not showing", "upgrade not"],
       a: "Refresh the app after a minute or two. Make sure you're logged in with the same email you paid with. Still stuck? Email " + EMAIL + " with your receipt." },
+    { q: "Is there a video?", k: ["video", "watch", "youtube", "tutorial", "demo"],
+      a: "Yes: a 6-minute explainer is on this page, just below the headline. Scroll up or tap \"Watch the video\"." },
     { q: "Contact a person", k: ["contact", "email", "human", "person", "support", "help", "talk", "phone"],
       a: "Email " + EMAIL + " and we'll get back to you, usually within a day." }
   ];

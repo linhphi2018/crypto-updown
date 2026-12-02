@@ -1,0 +1,301 @@
+WEBVTT
+
+1
+00:00:00.450 --> 00:00:04.077
+Did that crypto trading bot actually beat just holding the coin?
+
+2
+00:00:04.377 --> 00:00:06.233
+It sounds like a simple question.
+
+3
+00:00:06.533 --> 00:00:11.802
+But most people who pay for a bot, or join a paid signal group, never really find out.
+
+4
+00:00:12.102 --> 00:00:17.371
+In the next few minutes, I'll show you a free tool that answers it honestly, in about a minute.
+
+5
+00:00:17.671 --> 00:00:19.335
+It's called Strategy Checker.
+
+6
+00:00:20.550 --> 00:00:21.745
+Here's the problem.
+
+7
+00:00:22.045 --> 00:00:25.607
+Trading bots and signal groups love to post their winning trades.
+
+8
+00:00:25.907 --> 00:00:29.598
+You see the screenshot of a big gain, and you rarely see the losers.
+
+9
+00:00:29.898 --> 00:00:35.295
+On top of that, every trade costs a fee, and those fees quietly eat into the profits.
+
+10
+00:00:35.595 --> 00:00:39.329
+And even a strategy with a great run might simply have been lucky.
+
+11
+00:00:39.629 --> 00:00:42.359
+So the real question isn't, did it make money?
+
+12
+00:00:42.659 --> 00:00:48.291
+The real question is: did following it beat simply buying the coin and holding it, after fees?
+
+13
+00:00:49.483 --> 00:00:51.062
+We learned this the hard way.
+
+14
+00:00:51.362 --> 00:00:59.469
+Before building Strategy Checker, we built an AI model to predict whether Bitcoin, Ethereum and XRP would go up or down.
+
+15
+00:00:59.769 --> 00:01:00.835
+It looked clever.
+
+16
+00:01:01.135 --> 00:01:05.999
+But when we tested it honestly on past prices, it was right only about half the time.
+
+17
+00:01:07.183 --> 00:01:17.317
+Following its signals, one thousand dollars would have shrunk to about two hundred and thirty three dollars, while simply holding Bitcoin would have left about eight hundred and twenty eight.
+
+18
+00:01:17.617 --> 00:01:18.705
+That was humbling.
+
+19
+00:01:19.005 --> 00:01:20.733
+But it taught us something valuable.
+
+20
+00:01:21.033 --> 00:01:23.955
+Honest testing is worth more than another prediction.
+
+21
+00:01:24.255 --> 00:01:27.306
+So we turned that testing into a tool anyone can use.
+
+22
+00:01:28.517 --> 00:01:31.269
+Here's how Strategy Checker works, in three steps.
+
+23
+00:01:31.569 --> 00:01:37.393
+First, you give it the signals: the dates, the coin, and whether each call was buy, sell, or exit.
+
+24
+00:01:37.693 --> 00:01:42.130
+You can upload a simple spreadsheet file, or just paste the calls in as text.
+
+25
+00:01:42.430 --> 00:01:50.067
+Second, it replays every trade on real Coinbase prices, and charges a fee on every trade, just like real life.
+
+26
+00:01:50.367 --> 00:01:54.954
+Each signal only counts after it was given, so there's no peeking into the future.
+
+27
+00:01:55.254 --> 00:01:57.473
+Third, you get a plain English verdict.
+
+28
+00:01:58.683 --> 00:01:59.729
+This is the app.
+
+29
+00:02:00.029 --> 00:02:04.082
+You can upload a file, paste your signals, or try a built in example.
+
+30
+00:02:04.382 --> 00:02:10.782
+In settings, you can set the trading fee, and choose whether a sell signal means going to cash or going short.
+
+31
+00:02:11.082 --> 00:02:12.938
+Then you click Check this strategy.
+
+32
+00:02:14.150 --> 00:02:20.486
+Let's look at a real example: the popular twenty and fifty day moving average strategy on Bitcoin.
+
+33
+00:02:20.786 --> 00:02:26.034
+You buy when the short average crosses above the long one, and sell when it crosses back below.
+
+34
+00:02:26.334 --> 00:02:35.699
+From January twenty twenty five to November twenty twenty six, holding Bitcoin turned one thousand dollars into about five hundred and fifty nine.
+
+35
+00:02:35.999 --> 00:02:41.525
+Following the strategy, the same thousand dollars ended at about nine hundred and ninety four.
+
+36
+00:02:41.825 --> 00:02:46.049
+It made just eighteen trades, and it sat in cash during the biggest drops.
+
+37
+00:02:46.349 --> 00:02:47.629
+That looks impressive.
+
+38
+00:02:47.929 --> 00:02:51.662
+But notice the verdict at the top: beat holding, but could be luck.
+
+39
+00:02:52.850 --> 00:02:54.621
+That's where the luck test comes in.
+
+40
+00:02:54.921 --> 00:02:59.230
+We take the very same trades and move them to five hundred random dates.
+
+41
+00:02:59.530 --> 00:03:05.183
+If lots of those random versions do just as well, the result was probably luck, not skill.
+
+42
+00:03:05.483 --> 00:03:08.299
+Here, nine percent of the random versions matched it.
+
+43
+00:03:08.599 --> 00:03:13.570
+Under five percent would suggest real skill. Above twenty percent suggests luck.
+
+44
+00:03:13.870 --> 00:03:16.793
+So this strategy is promising, but not proven.
+
+45
+00:03:17.093 --> 00:03:21.146
+That's the kind of honest answer you rarely get from someone selling you a bot.
+
+46
+00:03:22.350 --> 00:03:24.697
+Every check ends with one of three answers.
+
+47
+00:03:24.997 --> 00:03:30.330
+Green: it beat holding, and it's unlikely to be luck. That's rare, and worth a closer look.
+
+48
+00:03:30.630 --> 00:03:34.961
+Yellow: it beat holding, but random timing often did just as well.
+
+49
+00:03:35.261 --> 00:03:39.314
+Or red: after fees, you would have done better simply holding the coin.
+
+50
+00:03:40.517 --> 00:03:44.997
+Strategy Checker also includes five free research tools for traders.
+
+51
+00:03:45.297 --> 00:03:48.902
+Each one shows facts and history, and leaves the decision to you.
+
+52
+00:03:50.117 --> 00:03:52.165
+The first is indicator signals.
+
+53
+00:03:52.465 --> 00:04:02.171
+It shows what popular indicators, like RSI, MACD, and the fifty and two hundred day moving averages, are saying about a coin right now.
+
+54
+00:04:02.471 --> 00:04:04.114
+But it goes one step further.
+
+55
+00:04:04.414 --> 00:04:12.862
+Next to each reading, it shows whether following that indicator would actually have beaten holding that coin over the last two years, after fees.
+
+56
+00:04:13.162 --> 00:04:16.895
+So you see the signal, and its real track record, side by side.
+
+57
+00:04:18.083 --> 00:04:27.513
+Coin snapshot shows where a coin stands: recent moves, how much it swings, its biggest drop, its trend lines, and the market's fear and greed mood.
+
+58
+00:04:27.813 --> 00:04:33.637
+Compare coins puts up to five coins side by side, including how closely they move together.
+
+59
+00:04:33.937 --> 00:04:41.830
+DCA versus lump sum shows what buying a fixed amount every week or month would be worth today, compared with buying all at once.
+
+60
+00:04:42.130 --> 00:04:50.898
+And the position size calculator tells you how much to buy, so that if your stop loss is hit, you lose only the small share of your account you chose.
+
+61
+00:04:52.083 --> 00:04:54.515
+You can start for free, with no sign up.
+
+62
+00:04:54.815 --> 00:04:59.466
+The free plan checks the last thirty days, and includes all five research tools.
+
+63
+00:04:59.766 --> 00:05:04.033
+Starter, at five dollars a month, tests a full year and lists every trade.
+
+64
+00:05:04.333 --> 00:05:09.026
+Plus, at ten dollars, covers the full history and lets you export the results.
+
+65
+00:05:09.326 --> 00:05:12.142
+And Pro, at fifteen dollars, adds the luck test.
+
+66
+00:05:12.442 --> 00:05:16.559
+Payments are handled securely by Stripe, and you can cancel any time.
+
+67
+00:05:17.750 --> 00:05:19.094
+One important note.
+
+68
+00:05:19.394 --> 00:05:23.149
+Strategy Checker is a research tool, not investment advice.
+
+69
+00:05:23.449 --> 00:05:28.334
+It never tells you what to buy or sell, and past results don't guarantee future ones.
+
+70
+00:05:28.634 --> 00:05:33.029
+Your signals are used only to build your report, and they aren't saved afterward.
+
+71
+00:05:34.217 --> 00:05:42.217
+If you have questions, the help button on the website answers the common ones instantly, from pricing, to file formats, to cancelling.
+
+72
+00:05:43.417 --> 00:05:47.705
+So, before you pay for the next trading bot or signal group, test it first.
+
+73
+00:05:48.005 --> 00:05:54.341
+Paste in its calls, and see whether it really beat simply holding, after fees, and whether it was skill or luck.
+
+74
+00:05:54.641 --> 00:05:56.753
+The link is in the description below.
+
+75
+00:05:57.053 --> 00:05:59.335
+Thanks for watching, and happy testing.
