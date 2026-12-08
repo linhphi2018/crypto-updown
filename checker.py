@@ -23,6 +23,7 @@ import forecast as fc
 import exchanges as ex
 import research
 import helpbot
+import taxes
 
 st.set_page_config(page_title="Strategy Checker — test before you trade", page_icon="🧪", layout="centered")
 
@@ -337,8 +338,15 @@ def fear_greed():
 
 
 _linked = research.TOOL_SLUGS.get(str(st.query_params.get("tool", "")).lower(), research.TOOLS[0])
+if str(st.query_params.get("state", "")).startswith("cb."):   # coming back from "Connect with Coinbase"
+    _linked = "🧾 Tax report"
 tool = st.segmented_control("Tools", research.TOOLS, default=_linked, label_visibility="collapsed",
                             key="tool") or research.TOOLS[0]
+if tool == "🧾 Tax report":
+    taxes.render(paid=plan != "free",
+                 upgrade_hint="Sign in and pick a plan in the sidebar." if not st.user.get("is_logged_in", False)
+                 else "Pick a plan in the sidebar.")
+    st.stop()
 if tool != research.TOOLS[0]:
     research.render(tool, get_prices, fear_greed)
     st.stop()

@@ -23,7 +23,8 @@ FAQ = [
          a="- **Free:** last 30 days, verdict and chart, all 6 research tools\n"
            "- **Starter $5/month:** last 1 year + trade list\n"
            "- **Plus $10/month:** full history + trade list + CSV export\n"
-           "- **Pro $15/month:** everything, including the luck test\n\n"
+           "- **Pro $15/month:** everything, including the luck test\n"
+           "- Any paid plan also unlocks the full crypto tax report and its CSV downloads\n\n"
            "Upgrade in the sidebar. Cancel anytime."),
     dict(q="What research tools are there?",
          k=["tool", "tools", "research", "snapshot", "indicator", "indicators", "rsi", "macd", "golden cross",
@@ -32,8 +33,19 @@ FAQ = [
          a="Six free tools, in the buttons at the top of this page:\n"
            "- 📈 **Coin snapshot:** price, trends, swings, Fear & Greed\n"
            "- 🚦 **Indicator signals:** what RSI/MACD/moving averages say now, and whether following them beat holding\n"
-           "- 📊 **Compare coins**\n- 💰 **DCA vs. lump sum**\n- 🧮 **Position size & risk**\n\n"
+           "- 📊 **Compare coins**\n- 💰 **DCA vs. lump sum**\n- 🧮 **Position size & risk**\n"
+           "- 🏦 **Compare exchanges**\n- 🧾 **Tax report:** profit/loss on every sale (CSV on paid plans)\n\n"
            "They show facts, not buy/sell advice."),
+    dict(q="Can it make a crypto tax report?",
+         k=["tax", "taxes", "8949", "irs", "capital gain", "gains", "profit and loss", "profit/loss", "cost basis",
+            "fifo", "hifo", "turbotax", "accountant", "1099", "statement", "connect", "api key", "sync",
+            "wallet address", "import"],
+         a="Yes: open **🧾 Tax report** in the buttons at the top. Connect Coinbase, Kraken, Binance.US or a "
+           "Bitcoin/Ethereum wallet address, or upload CSV history (Binance and others too). You get profit or loss "
+           "on every sale, short-term vs long-term, reward income and what you still hold, with FIFO, HIFO or LIFO.\n\n"
+           "Connections are read-only, and keys are used once and never saved.\n\n"
+           "The summary is free. The full list and CSV downloads (Form 8949 style) come with any paid plan. "
+           "It's not tax advice, so check it with a tax professional."),
     dict(q="What is the luck test?", k=["luck", "random", "skill", "chance", "significant", "p-value"],
          a="We move the same trades to 500 random dates. If many random versions do as well, the result is "
            "probably luck. Under 5% suggests real skill; above 20% suggests luck. It's in the Pro plan."),

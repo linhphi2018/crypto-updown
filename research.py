@@ -362,10 +362,10 @@ def compare_exchanges(get_prices):
 
 # ---------------------------------------------------------------- router
 TOOLS = ["🧪 Strategy Checker", "📈 Coin snapshot", "🚦 Indicator signals", "📊 Compare coins",
-         "💰 DCA vs. lump sum", "🧮 Position size", "🏦 Compare exchanges"]
+         "💰 DCA vs. lump sum", "🧮 Position size", "🏦 Compare exchanges", "🧾 Tax report"]
 # Links from the website: strategy-checker.streamlit.app/?tool=signals
 TOOL_SLUGS = {"checker": TOOLS[0], "snapshot": TOOLS[1], "signals": TOOLS[2], "compare": TOOLS[3],
-              "dca": TOOLS[4], "position": TOOLS[5], "exchanges": TOOLS[6]}
+              "dca": TOOLS[4], "position": TOOLS[5], "exchanges": TOOLS[6], "tax": TOOLS[7], "taxes": TOOLS[7]}
 
 
 def render(tool: str, get_prices, fear_greed):
