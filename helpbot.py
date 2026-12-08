@@ -24,7 +24,8 @@ FAQ = [
            "- **Starter $5/month:** last 1 year + trade list\n"
            "- **Plus $10/month:** full history + trade list + CSV export\n"
            "- **Pro $15/month:** everything, including the luck test\n"
-           "- Any paid plan also unlocks the full crypto tax report and its CSV downloads\n\n"
+           "\n**Crypto tax report (yearly, by transactions per year):** Lite $39 (100), Lite+ $89 (250), "
+           "Active $189 (1,000), Active+ $259 (2,500), Max $499 (10,000), Max+ $1,899 (50,000). The summary is free.\n\n"
            "Upgrade in the sidebar. Cancel anytime."),
     dict(q="What research tools are there?",
          k=["tool", "tools", "research", "snapshot", "indicator", "indicators", "rsi", "macd", "golden cross",
@@ -34,7 +35,7 @@ FAQ = [
            "- 📈 **Coin snapshot:** price, trends, swings, Fear & Greed\n"
            "- 🚦 **Indicator signals:** what RSI/MACD/moving averages say now, and whether following them beat holding\n"
            "- 📊 **Compare coins**\n- 💰 **DCA vs. lump sum**\n- 🧮 **Position size & risk**\n"
-           "- 🏦 **Compare exchanges**\n- 🧾 **Tax report:** profit/loss on every sale (CSV on paid plans)\n\n"
+           "- 🏦 **Compare exchanges**\n- 🧾 **Tax report:** profit/loss on every sale (forms with a yearly tax plan)\n\n"
            "They show facts, not buy/sell advice."),
     dict(q="Can it make a crypto tax report?",
          k=["tax", "taxes", "8949", "irs", "capital gain", "gains", "profit and loss", "profit/loss", "cost basis",
@@ -44,7 +45,8 @@ FAQ = [
            "Bitcoin/Ethereum wallet address, or upload CSV history (Binance and others too). You get profit or loss "
            "on every sale, short-term vs long-term, reward income and what you still hold, with FIFO, HIFO or LIFO.\n\n"
            "Connections are read-only, and keys are used once and never saved.\n\n"
-           "The summary is free. The full list and CSV downloads (Form 8949 style) come with any paid plan. "
+           "The summary is free. The Form 8949 PDF, every sale and the CSVs come with a yearly tax plan, from "
+           "Lite at $39 (100 transactions) up to Max+ at $1,899 (50,000). "
            "It's not tax advice, so check it with a tax professional."),
     dict(q="What is the luck test?", k=["luck", "random", "skill", "chance", "significant", "p-value"],
          a="We move the same trades to 500 random dates. If many random versions do as well, the result is "

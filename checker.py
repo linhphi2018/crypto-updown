@@ -55,29 +55,79 @@ def paywall_enabled() -> bool:
 RANK = ["free", "starter", "plus", "pro"]
 
 
+TAX_PLANS = {   # yearly crypto tax report plans (separate Stripe prices), smallest first
+    "tax_lite":        {"name": "Lite",    "price": "$39/year",    "limit": 100,    "cents": 3900},
+    "tax_lite_plus":   {"name": "Lite+",   "price": "$89/year",    "limit": 250,    "cents": 8900},
+    "tax_active":      {"name": "Active",  "price": "$189/year",   "limit": 1000,   "cents": 18900},
+    "tax_active_plus": {"name": "Active+", "price": "$259/year",   "limit": 2500,   "cents": 25900},
+    "tax_max":         {"name": "Max",     "price": "$499/year",   "limit": 10000,  "cents": 49900},
+    "tax_max_plus":    {"name": "Max+",    "price": "$1,899/year", "limit": 50000,  "cents": 189900},
+}
+TAX_RANK = ["free"] + list(TAX_PLANS)
+
+
 @st.cache_data(ttl=300, show_spinner=False)
-def subscription_plan(email: str) -> str:
-    """Returns the best plan ('free', 'starter', 'plus' or 'pro') among the customer's active Stripe subscriptions."""
+def active_prices(email: str) -> list[dict]:
+    """Every price on the customer's active or trialing Stripe subscriptions: [{id, cents, interval}]."""
     cfg = _secret("stripe")
     if not cfg or not email:
-        return "free"
-    if email.lower() in [e.lower() for e in cfg.get("free_pro_emails", [])]:
-        return "pro"  # you / friends / testers
+        return []
     import stripe
     stripe.api_key = cfg["api_key"]
-    ids = {p: cfg.get(f"{p}_price_id", "") for p in ("starter", "plus", "pro")}
-    best = "free"
+    out = []
     for cust in stripe.Customer.list(email=email, limit=10).auto_paging_iter():
         for status in ("active", "trialing"):
             for sub in stripe.Subscription.list(customer=cust.id, status=status, limit=10).data:
                 for item in sub["items"]["data"]:
                     price = item["price"]
-                    plan = next((p for p, i in ids.items() if i and price["id"] == i), None)
-                    if plan is None:  # price IDs not configured: fall back to the amount
-                        cents = price.get("unit_amount") or 0
-                        plan = "pro" if cents >= 1500 else "plus" if cents >= 1000 else "starter"
-                    if RANK.index(plan) > RANK.index(best):
-                        best = plan
+                    out.append({"id": price["id"], "cents": price.get("unit_amount") or 0,
+                                "interval": (price.get("recurring") or {}).get("interval", "month")})
+    return out
+
+
+def _is_free_pro(email: str) -> bool:
+    cfg = _secret("stripe") or {}
+    return bool(email) and email.lower() in [e.lower() for e in cfg.get("free_pro_emails", [])]
+
+
+def subscription_plan(email: str) -> str:
+    """Best Strategy Checker plan ('free', 'starter', 'plus' or 'pro') among the customer's monthly subscriptions."""
+    cfg = _secret("stripe")
+    if not cfg or not email:
+        return "free"
+    if _is_free_pro(email):
+        return "pro"  # you / friends / testers
+    ids = {p: cfg.get(f"{p}_price_id", "") for p in ("starter", "plus", "pro")}
+    tax_ids = {cfg.get(f"{p}_price_id", "") for p in TAX_PLANS} - {""}
+    best = "free"
+    for pr in active_prices(email):
+        if pr["id"] in tax_ids or pr["interval"] == "year":
+            continue                                    # yearly tax plans are not Strategy Checker plans
+        plan = next((p for p, i in ids.items() if i and pr["id"] == i), None)
+        if plan is None:  # price IDs not configured: fall back to the amount
+            plan = "pro" if pr["cents"] >= 1500 else "plus" if pr["cents"] >= 1000 else "starter"
+        if RANK.index(plan) > RANK.index(best):
+            best = plan
+    return best
+
+
+def tax_plan(email: str) -> str:
+    """Best yearly tax plan ('free' or a key of TAX_PLANS)."""
+    if not paywall_enabled():
+        return "free"                                   # tax forms are never free, even during the free launch period
+    cfg = _secret("stripe")
+    if not cfg or not email:
+        return "free"
+    if _is_free_pro(email):
+        return TAX_RANK[-1]
+    ids = {p: cfg.get(f"{p}_price_id", "") for p in TAX_PLANS}
+    best = "free"
+    for pr in active_prices(email):
+        plan = next((p for p, i in ids.items() if i and pr["id"] == i), None)
+        if plan is None and pr["interval"] == "year":   # price IDs not configured: match the yearly amount
+            plan = next((p for p, v in TAX_PLANS.items() if pr["cents"] == v["cents"]), None)
+        if plan and TAX_RANK.index(plan) > TAX_RANK.index(best):
+            best = plan
     return best
 
 
@@ -343,9 +393,16 @@ if str(st.query_params.get("state", "")).startswith("cb."):   # coming back from
 tool = st.segmented_control("Tools", research.TOOLS, default=_linked, label_visibility="collapsed",
                             key="tool") or research.TOOLS[0]
 if tool == "🧾 Tax report":
-    taxes.render(paid=plan != "free",
-                 upgrade_hint="Sign in and pick a plan in the sidebar." if not st.user.get("is_logged_in", False)
-                 else "Pick a plan in the sidebar.")
+    _email = st.user.get("email", "") if paywall_enabled() and st.user.get("is_logged_in", False) else ""
+    try:
+        _tplan = tax_plan(_email)
+    except Exception as e:   # Stripe outage etc.: never crash, fall back to free
+        print(f"[stripe] tax plan check failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        _tplan = "free"
+    _cfg = _secret("stripe") or {}
+    taxes.render(plan=_tplan, plans=TAX_PLANS, logged_in=bool(_email) or not paywall_enabled(),
+                 links={p: _cfg.get(f"{p}_link", "") for p in TAX_PLANS}, email=_email,
+                 login=st.login if paywall_enabled() else None)
     st.stop()
 if tool != research.TOOLS[0]:
     research.render(tool, get_prices, fear_greed)

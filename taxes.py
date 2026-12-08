@@ -25,6 +25,7 @@ FIAT_OTHER = {"EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "ZEUR", "ZGBP", "ZCAD", 
 METHODS = {"FIFO (first in, first out)": "FIFO", "HIFO (highest cost first)": "HIFO",
            "LIFO (last in, first out)": "LIFO"}
 EPS = 1e-10
+COVERED_FROM = pd.Timestamp("2026-01-01", tz="UTC")
 DISCLAIMER = ("Educational tool, not tax advice. Check the numbers with a tax professional before you file. "
               "Your files are processed in memory and are not saved.")
 
@@ -376,6 +377,7 @@ class Lot:
     cost: float          # total USD basis for qty
     acquired: pd.Timestamp
     missing: bool = False
+    moved: bool = False  # transferred between accounts (never "covered" for Form 1099-DA)
 
 
 def _pick_order(lots: list[Lot], method: str) -> list[int]:
@@ -398,7 +400,7 @@ def _take(lots: list[Lot], qty: float, method: str) -> tuple[list[tuple[Lot, flo
         if q <= EPS:
             continue
         part_cost = lot.cost * q / lot.qty
-        taken.append((Lot(q, part_cost, lot.acquired, lot.missing), q))
+        taken.append((Lot(q, part_cost, lot.acquired, lot.missing, lot.moved), q))
         lot.qty -= q
         lot.cost -= part_cost
         left -= q
@@ -433,14 +435,14 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
         elif e.kind == "out":
             if per_account:                    # carry the coins' basis and dates to the next deposit
                 taken, short = _take(book, e.qty, "FIFO")
-                transit.setdefault(e.asset, []).extend(l for l, _ in taken)
+                transit.setdefault(e.asset, []).extend(Lot(l.qty, l.cost, l.acquired, l.missing, True) for l, _ in taken)
         elif e.kind == "in":
             if per_account:
                 pool = transit.setdefault(e.asset, [])
                 taken, short = _take(pool, e.qty, "FIFO")
                 book.extend(l for l, _ in taken)
                 if short > EPS:                # came from outside: we don't know what was paid
-                    book.append(Lot(short, 0.0, e.time, missing=True))
+                    book.append(Lot(short, 0.0, e.time, missing=True, moved=True))
                     notes["unmatched_in"] += 1
         elif e.kind == "sell":
             proceeds = e.usd
@@ -449,7 +451,7 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
                 proceeds = 0.0
             taken, short = _take(book, e.qty, method)
             if short > EPS:
-                taken.append((Lot(short, 0.0, pd.NaT, missing=True), short))
+                taken.append((Lot(short, 0.0, pd.NaT, missing=True, moved=True), short))
             for lot, q in taken:
                 share = proceeds * q / e.qty
                 lt = long_term(lot.acquired, e.time) if not pd.isna(lot.acquired) else False
@@ -463,6 +465,9 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
                     "Account": e.account, "Asset": e.asset, "Quantity": q,
                     "Missing cost basis": "YES" if lot.missing else "",
                     "Note": e.note, "_sold": e.time,
+                    # covered for Form 1099-DA: acquired on/after Jan 1 2026 and never moved out of this account
+                    "_covered": bool(per_account and not lot.missing and not lot.moved and not pd.isna(lot.acquired)
+                                     and lot.acquired >= COVERED_FROM),
                 })
                 notes["missing"] += bool(lot.missing)
     hold = []
@@ -486,6 +491,160 @@ def template_csv() -> bytes:
             "2025-11-20 09:15,sell,BTC,0.02,1800,4,Coinbase\n"
             "2025-12-01 12:00,send,BTC,0.01,,,Coinbase\n"
             "2025-12-01 12:30,receive,BTC,0.01,,,Ledger wallet\n").encode()
+
+
+# ================================================================ IRS forms (Form 8949 boxes, Schedule D, statement PDF)
+BOX = {"Short": {"reported": "G", "notreported": "H", "none": "I"}, "Long": {"reported": "J", "notreported": "K", "none": "L"}}
+BOX_TEXT = {
+    "G": "Short-term transactions reported on Form(s) 1099-DA showing basis was reported to the IRS",
+    "H": "Short-term transactions reported on Form(s) 1099-DA showing basis was not reported to the IRS",
+    "I": "Short-term digital asset transactions not reported to you on Form 1099-DA or Form 1099-B",
+    "J": "Long-term transactions reported on Form(s) 1099-DA showing basis was reported to the IRS",
+    "K": "Long-term transactions reported on Form(s) 1099-DA showing basis was not reported to the IRS",
+    "L": "Long-term digital asset transactions not reported to you on Form 1099-DA or Form 1099-B",
+    "C": "Short-term transactions not reported to you on Form 1099-B",
+    "F": "Long-term transactions not reported to you on Form 1099-B"}
+SCHED_D_LINE = {"G": "1b", "H": "2", "I": "3", "J": "8b", "K": "9", "L": "10", "C": "3", "F": "10"}
+US_BROKERS = {"Coinbase", "Kraken", "Binance.US"}
+DA_CHOICES = {"auto": "Yes: sort each sale by covered / noncovered (recommended)",
+              "notreported": "Yes, and basis was NOT reported to the IRS",
+              "reported": "Yes, and basis WAS reported to the IRS",
+              "none": "No Form 1099-DA (wallet, non-US exchange...)"}
+
+
+def box_for(term: str, covered: bool, status: str, year: int) -> str:
+    """Form 8949 box. Boxes G-L exist from tax year 2025; earlier years used C (short) / F (long).
+    status 'auto' (2026+): covered sales -> basis reported (G/J), others -> not reported (H/K)."""
+    long_ = term == "Long-term"
+    if year and year < 2025:
+        return "F" if long_ else "C"
+    st_ = status or "none"
+    if st_ == "auto":
+        st_ = "reported" if (year >= 2026 and covered) else "notreported"
+    return BOX["Long" if long_ else "Short"][st_]
+
+
+def assign_boxes(g: pd.DataFrame, status: dict, year: int) -> pd.DataFrame:
+    g = g.copy()
+    g["Box"] = [box_for(t, c, status.get(a, "none"), year) for t, c, a in zip(g["Term"], g["_covered"], g["Account"])]
+    g["1099-DA"] = ["covered" if b in "GJ" else "noncovered" if b in "HK" else "not reported" for b in g["Box"]]
+    return g
+
+
+def schedule_d(g: pd.DataFrame) -> pd.DataFrame:
+    if not len(g):
+        return pd.DataFrame(columns=["Box", "Schedule D line", "Proceeds", "Cost basis", "Gain or loss", "Sales"])
+    t = g.groupby("Box").agg(Proceeds=("Proceeds", "sum"), **{"Cost basis": ("Cost basis", "sum")},
+                             **{"Gain or loss": ("Gain or loss", "sum")}, Sales=("Proceeds", "size")).reset_index()
+    t.insert(1, "Schedule D line", t["Box"].map(SCHED_D_LINE))
+    for c in ("Proceeds", "Cost basis", "Gain or loss"):
+        t[c] = t[c].round(2)
+    return t.sort_values("Box")
+
+
+def _latin(s) -> str:
+    return str(s).encode("latin-1", "replace").decode("latin-1")
+
+
+def statement_pdf(g: pd.DataFrame, sched: pd.DataFrame, year: int, name: str, method: str, per_acc: bool,
+                  income_total: float, has_income: bool) -> bytes:
+    """Form 8949 attached statement (Exception 2): a summary page, then one page per box with every sale."""
+    from fpdf import FPDF
+    from fpdf.fonts import FontFace
+
+    def m(x):
+        return f"({abs(x):,.2f})" if x < 0 else f"{x:,.2f}"
+
+    pdf = FPDF(orientation="L", unit="pt", format="letter")
+    pdf.set_auto_page_break(True, margin=40)
+    pdf.set_margins(40, 36, 40)
+    head = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=(14, 59, 46))
+
+    def header(title):
+        pdf.add_page()
+        pdf.set_font("helvetica", "B", 14)
+        pdf.cell(0, 18, _latin(title), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("helvetica", "", 9.5)
+        pdf.cell(360, 14, _latin(f"Name(s) shown on return: {name or '______________________________'}"))
+        pdf.cell(0, 14, "Social security number: ____________________ (write in)", align="R", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(4)
+
+    header(f"Crypto tax summary, tax year {year}")
+    pdf.set_font("helvetica", "", 10)
+    pdf.cell(0, 14, f"Cost-basis method: {method}. Cost basis tracked {'per exchange/wallet' if per_acc else 'with all accounts pooled'}.",
+             new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+    pdf.set_font("helvetica", "", 9)
+    with pdf.table(col_widths=(40, 270, 55, 85, 95, 85, 40), headings_style=head, line_height=13, padding=4,
+                   text_align=("LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT")) as t:
+        t.row(["Box", "Description", "Sched. D line", "(d) Proceeds", "(e) Cost or other basis", "(h) Gain or (loss)", "Sales"])
+        for _, r in sched.iterrows():
+            t.row([r["Box"], BOX_TEXT[r["Box"]], r["Schedule D line"], m(r["Proceeds"]), m(r["Cost basis"]),
+                   m(r["Gain or loss"]), str(int(r["Sales"]))])
+        t.row(["", "Total", "", m(sched["Proceeds"].sum()), m(sched["Cost basis"].sum()), m(sched["Gain or loss"].sum()),
+               str(int(sched["Sales"].sum()))], style=FontFace(emphasis="BOLD", fill_color=(238, 243, 240)))
+    pdf.ln(10)
+    st_g = g.loc[g["Term"] == "Short-term", "Gain or loss"].sum() if len(g) else 0.0
+    lt_g = g.loc[g["Term"] == "Long-term", "Gain or loss"].sum() if len(g) else 0.0
+
+    def para(txt, bold=False, size=10):
+        pdf.set_font("helvetica", "B" if bold else "", size)
+        pdf.multi_cell(0, 13, _latin(txt), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(3)
+
+    para(f"Short-term gain or (loss): {m(st_g)}     Long-term gain or (loss): {m(lt_g)}", bold=True)
+    para(f"Form 1040 digital asset question: {'Yes' if len(g) or has_income else 'No'}.")
+    if has_income:
+        line = "line 8v" if year < 2026 else f"line 8v on the 2025 form; confirm the line on your {year} form"
+        para(f"Schedule 1 (Form 1040), digital assets received as ordinary income ({line}): {m(income_total)} "
+             "(staking and rewards, valued when received).")
+    if year >= 2026:
+        para(f"From {year}, Form 1099-DA reports cost for covered coins (acquired on or after Jan 1, 2026 and held at the "
+             "same exchange): those sales are in box G or J here, the rest in H or K. Match each sale to your 1099-DA, "
+             "which marks it covered or noncovered.")
+    n_missing = int((g["Missing cost basis"] == "YES").sum()) if len(g) else 0
+    if n_missing:
+        para(f"WARNING: {n_missing} sale row(s) marked * have missing cost basis, shown as 0.00. Find the original "
+             "purchase records before filing.", bold=True)
+    para('How to use this statement: on Form 8949, for each box above, enter one row with the description "See attached '
+         'statement" and the totals shown, check that box, and attach the pages that follow (Form 8949 instructions, '
+         "Exception 2). Carry the totals to the Schedule D lines shown. If a Form 1099-DA shows different proceeds, your "
+         "tax preparer may need an adjustment in columns (f) and (g).")
+    pdf.set_text_color(110)
+    para("Prepared with GainGauge / Strategy Checker from transaction files supplied by the taxpayer. Not tax advice: "
+         "review with a qualified tax professional before filing.", size=8.5)
+    pdf.set_text_color(0)
+
+    for _, L in sched.iterrows():
+        b = L["Box"]
+        part = "Part I, Short-Term" if b in "GHIC" else "Part II, Long-Term"
+        header(f"Form 8949 ({year}): attached statement, {part}")
+        pdf.set_font("helvetica", "B", 10)
+        pdf.multi_cell(0, 13, _latin(f"Box {b} checked: {BOX_TEXT[b]}"), new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(4)
+        rows = g[g["Box"] == b]
+        pdf.set_font("helvetica", "", 8.5)
+        with pdf.table(col_widths=(150, 70, 80, 95, 95, 45, 70, 95), headings_style=head, line_height=12, padding=3,
+                       text_align=("LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "CENTER", "RIGHT", "RIGHT")) as t:
+            t.row(["(a) Description of property", "(b) Date acquired", "(c) Date sold or disposed of", "(d) Proceeds (sales price)",
+                   "(e) Cost or other basis", "(f) Code(s)", "(g) Adjustment", "(h) Gain or (loss)"])
+            for _, r in rows.iterrows():
+                t.row([_latin(r["Description"] + (" *" if r["Missing cost basis"] == "YES" else "")), r["Date acquired"],
+                       r["Date sold"], m(r["Proceeds"]), m(r["Cost basis"]), "", "", m(r["Gain or loss"])])
+            t.row(["Totals", "", "", m(L["Proceeds"]), m(L["Cost basis"]), "", "", m(L["Gain or loss"])],
+                  style=FontFace(emphasis="BOLD", fill_color=(238, 243, 240)))
+        if (rows["Missing cost basis"] == "YES").any():
+            pdf.set_font("helvetica", "", 8.5)
+            pdf.cell(0, 14, "* Missing cost basis: shown as 0.00. Replace with the actual cost before filing.")
+    n = pdf.page_no()
+    pdf.set_auto_page_break(False)          # writing footers near the bottom must not start new pages
+    for i in range(1, n + 1):
+        pdf.page = i
+        pdf.set_y(-26)
+        pdf.set_font("helvetica", "", 8)
+        pdf.set_text_color(120)
+        pdf.cell(0, 10, f"Page {i} of {n} - Prepared with GainGauge - Not tax advice", align="C")
+    return bytes(pdf.output())
 
 
 # ================================================================ page
@@ -642,7 +801,41 @@ def _wallet_tab(sources: dict) -> None:
         _run_import(label, sources, lambda prog: fn(addr, prog))
 
 
-def render(paid: bool, upgrade_hint: str) -> None:
+def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login) -> None:
+    if over:
+        st.warning(f"Your {year} history has **{n_tx:,} transactions**, more than your {plans[plan]['name']} plan covers "
+                   f"({plans[plan]['limit']:,}). Upgrade to download your forms.")
+    else:
+        st.info("🔒 The Form 8949 PDF, every sale and the CSV downloads come with a yearly tax plan.")
+    fit = next((p for p, v in plans.items() if v["limit"] is None or n_tx <= v["limit"]), None)
+    order = ["free"] + list(plans)
+    items = list(plans.items())
+    for i in range(0, len(items), 3):
+        for col, (p, v) in zip(st.columns(3), items[i:i + 3]):
+            with col.container(border=True):
+                st.markdown(f"**{v['name']}**" + (" ⭐ fits you" if p == fit else ""))
+                st.markdown(f"### {v['price'].split('/')[0]}")
+                st.caption("per year · " + ("unlimited transactions" if v["limit"] is None else f"up to {v['limit']:,} transactions"))
+                ok = v["limit"] is None or n_tx <= v["limit"]
+                if plan != "free" and order.index(p) <= order.index(plan):
+                    st.caption("Your current plan" if p == plan else "Included")
+                elif logged_in and links.get(p):
+                    st.link_button("Choose" if ok else "Too small for your file", f"{links[p]}?prefilled_email={email}",
+                                   type="primary" if p == fit else "secondary", use_container_width=True, disabled=not ok)
+                elif not logged_in and login:
+                    st.button("Sign in to buy", key=f"buy_{p}", on_click=login, use_container_width=True,
+                              type="primary" if p == fit else "secondary")
+                else:
+                    st.caption("Coming soon")
+    if fit is None:
+        st.caption(f"More than {max(v['limit'] for v in plans.values()):,} transactions? Email linhphi2018@gmail.com.")
+    st.caption("Already paid? Refresh in a minute. Pay with the same email you sign in with.")
+
+
+
+
+def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True,
+           links: dict | None = None, email: str = "", login=None) -> None:
     st.title("🧾 Crypto tax report")
     st.write("Connect your exchanges or upload their history and get **profit or loss on every sale**, "
              "short-term vs long-term, plus staking and reward income, ready for your accountant or tax software.")
@@ -731,6 +924,34 @@ def render(paid: bool, upgrade_hint: str) -> None:
     g = gains[gains["_sold"].dt.year == year] if year and len(gains) else gains.iloc[0:0]
     inc = income[income["Date received"].dt.year == year] if year and len(income) else income.iloc[0:0]
 
+    # ---- plan and transaction limit (transactions = buys, sales, rewards and transfers dated in the tax year)
+    plans = plans or {}
+    n_tx = sum(1 for e in events if year and e.time.year == year)
+    limit = (plans.get(plan) or {}).get("limit") if plan != "free" else 0
+    paid = plan != "free"
+    over = paid and limit is not None and n_tx > limit
+    full = paid and not over
+
+    # ---- Form 1099-DA per account -> Form 8949 boxes
+    status = st.session_state.setdefault("tax_da", {})
+    accounts = list(dict.fromkeys(g["Account"])) if len(g) else []
+    for a_ in accounts:
+        status.setdefault(f"{year}|{a_}", "none" if a_ not in US_BROKERS else ("auto" if year >= 2026 else "notreported"))
+    if year and year >= 2025 and accounts:
+        with st.expander("📄 Did you get a Form 1099-DA? (decides the Form 8949 box)", expanded=False):
+            st.caption("From 2026, exchanges report your cost on Form 1099-DA for **covered** coins: bought on or after "
+                       "January 1, 2026 and kept on that exchange. Older coins and coins you moved in are **noncovered**."
+                       if year >= 2026 else
+                       f"US exchanges send Form 1099-DA for {year} sales, usually without your cost (basis).")
+            for a_ in accounts:
+                opts = [k for k in DA_CHOICES if year >= 2026 or k != "auto"]
+                k_ = f"{year}|{a_}"
+                status[k_] = st.selectbox(a_, opts, index=opts.index(status[k_]) if status[k_] in opts else 0,
+                                          format_func=DA_CHOICES.get, key=f"da_{k_}")
+    if len(g):
+        g = assign_boxes(g, {a_: status.get(f"{year}|{a_}", "none") for a_ in accounts}, year)
+    sched = schedule_d(g)
+
     st.subheader(f"Summary {year or ''}")
     st_g = g.loc[g["Term"] == "Short-term", "Gain or loss"].sum() if len(g) else 0.0
     lt_g = g.loc[g["Term"] == "Long-term", "Gain or loss"].sum() if len(g) else 0.0
@@ -740,9 +961,8 @@ def render(paid: bool, upgrade_hint: str) -> None:
     b.metric("Long-term", usd(lt_g))
     c.metric("Total gain/loss", usd(st_g + lt_g))
     d.metric("Reward income", usd(inc_v))
-    if len(g):
-        st.caption(f"{rows(len(g))} of sales · proceeds {usd(g['Proceeds'].sum())} · cost basis {usd(g['Cost basis'].sum())} "
-                   f"· method {method} · {'per exchange' if per_acc else 'all accounts pooled'}")
+    if year:
+        st.caption(f"{n_tx:,} transactions in {year} · method {method} · {'per exchange' if per_acc else 'all accounts pooled'}")
     if notes["missing"]:
         st.warning(f"⚠️ {rows(notes['missing'])} of sales {'has' if notes['missing'] == 1 else 'have'} **missing cost basis** (shown as $0, which overstates your "
                    "gain). The coins probably came from another exchange or wallet: upload that file too, or add "
@@ -751,15 +971,23 @@ def render(paid: bool, upgrade_hint: str) -> None:
         st.warning(f"⚠️ {rows(notes['unvalued'])} had no USD price available and {'was' if notes['unvalued'] == 1 else 'were'} "
                    "counted as $0. Refresh in a minute, or add the value with the template.")
 
+    if len(sched):
+        st.markdown("**Where it goes on your tax return**")
+        st.dataframe(sched.assign(**{"Box": "Box " + sched["Box"], "Schedule D line": "Line " + sched["Schedule D line"]})
+                     .style.format({"Proceeds": usd, "Cost basis": usd, "Gain or loss": usd}), width="stretch", hide_index=True)
+        st.caption("Form 1040 digital asset question: **Yes**."
+                   + (f" Schedule 1 (Form 1040), digital assets received as ordinary income: **{usd(inc_v)}**"
+                      + (" (line 8v on the 2025 form)." if year >= 2026 else " (line 8v).") if len(inc) else ""))
+
     show = ["Description", "Date acquired", "Date sold", "Proceeds", "Cost basis", "Gain or loss", "Term",
-            "Account", "Missing cost basis", "Note"]
+            "Box", "1099-DA", "Account", "Missing cost basis", "Note"]
     fmt = {"Proceeds": usd, "Cost basis": usd, "Gain or loss": usd}
-    st.subheader("Sales (Form 8949 style)")
+    st.subheader("Sales (Form 8949)")
     if len(g):
-        view = g[show] if paid else g[show].head(10)
+        view = g[show] if full else g[show].head(10)
         st.dataframe(view.style.format(fmt), width="stretch", hide_index=True)
-        if not paid and len(g) > 10:
-            st.caption(f"Showing 10 of {len(g)} rows.")
+        if not full and len(g) > 10:
+            st.caption(f"Showing 10 of {len(g)} sales.")
     else:
         st.write("No sales in this year.")
 
@@ -786,20 +1014,25 @@ def render(paid: bool, upgrade_hint: str) -> None:
     else:
         st.write("Nothing left.")
 
-    st.subheader("⬇️ Download")
-    if paid:
-        out = g[show[:-2] + ["Missing cost basis"]] if len(g) else pd.DataFrame(columns=show)
-        k1, k2, k3 = st.columns(3)
-        k1.download_button("Sales / Form 8949 (CSV)", _csv(out), f"crypto_gains_{year}.csv", "text/csv",
-                           type="primary", use_container_width=True)
+    st.subheader("⬇️ Your tax forms")
+    if full:
+        name = st.text_input("Your name (printed on the PDF, optional)", key="tax_name")
+        out = g[["Box", "Description", "Date acquired", "Date sold", "Proceeds", "Cost basis", "Gain or loss", "Term",
+                 "Account", "1099-DA", "Missing cost basis"]] if len(g) else pd.DataFrame(columns=show)
+        k0, k1, k2, k3 = st.columns(4)
+        if len(g):
+            k0.download_button("Form 8949 statement (PDF)",
+                               statement_pdf(g, sched, year, name, method, per_acc, inc_v, bool(len(inc))),
+                               f"form8949_statement_{year}.pdf", "application/pdf", type="primary", use_container_width=True)
+        k1.download_button("Sales (CSV)", _csv(out), f"form8949_sales_{year}.csv", "text/csv", use_container_width=True)
         k2.download_button("Income (CSV)", _csv(inc.assign(**{"Date received": inc["Date received"].dt.strftime("%m/%d/%Y")})
                                                  if len(inc) else inc), f"crypto_income_{year}.csv", "text/csv",
                            use_container_width=True)
         k3.download_button("Holdings (CSV)", _csv(hold), "crypto_holdings.csv", "text/csv", use_container_width=True)
-        st.caption("Give the Sales CSV to your accountant, or import it into tax software that accepts a Form 8949 CSV. "
-                   "If your exchange sent you a Form 1099-DA, compare its proceeds with this report.")
+        st.caption("On Form 8949, enter each box's totals with the description \"See attached statement\" and attach the PDF "
+                   "(the IRS accepts an attached statement in the same format). Many tax programs can import the Sales CSV.")
     else:
-        st.info(f"🔒 CSV downloads and the full list of sales come with any paid plan. {upgrade_hint}")
+        _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links or {}, email, login)
 
     st.divider()
     st.caption("How it works: every buy and reward creates a 'lot' with its cost; each sale uses up lots by the "
