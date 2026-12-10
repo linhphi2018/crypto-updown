@@ -352,6 +352,234 @@ def parse_binance(df: pd.DataFrame, account: str) -> Parsed:
     return p
 
 
+# ---------------------------------------------------------------- Crypto.com App
+CDC_BUY = {"crypto_purchase", "viban_purchase", "recurring_buy_order", "van_purchase"}
+CDC_SELL = {"crypto_viban_exchange", "crypto_to_van_sell_order", "card_top_up", "crypto_payment", "crypto_viban"}
+CDC_OUT = {"crypto_withdrawal", "crypto_to_exchange_transfer"}
+CDC_IN = {"crypto_deposit", "exchange_to_crypto_transfer"}
+CDC_IGNORE = {"crypto_earn_program_created", "crypto_earn_program_withdrawn", "lockup_lock", "lockup_unlock", "lockup_upgrade",
+              "supercharger_deposit", "supercharger_withdrawal", "dynamic_coin_swap_bonus_exchange_deposit",
+              "crypto_wallet_swap_debited", "crypto_wallet_swap_credited"}
+CDC_INCOME = re.compile(r"reward|cashback|interest|bonus|reimbursement|airdrop|credited|stak|rebate|gift|referral")
+
+
+def parse_cryptocom(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="Crypto.com")
+    c_t, c_k, c_d = col(df, "Timestamp (UTC)"), col(df, "Transaction Kind"), col(df, "Transaction Description")
+    c_c, c_a, c_tc, c_ta = col(df, "Currency"), col(df, "Amount"), col(df, "To Currency"), col(df, "To Amount")
+    c_nu, c_nc, c_n = col(df, "Native Amount (in USD)"), col(df, "Native Currency"), col(df, "Native Amount")
+    for _, r in df.iterrows():
+        t, kind = to_time(r[c_t]), str(r[c_k]).strip().lower()
+        cur, amt = norm_asset(r[c_c]), money(r[c_a])
+        to = norm_asset(r[c_tc]) if c_tc and str(r[c_tc]).strip() else ""
+        to_amt = money(r[c_ta]) if c_ta else np.nan
+        usd = abs(money(r[c_nu])) if c_nu else np.nan
+        if np.isnan(usd) and c_n and str(r[c_nc]).strip().upper() == "USD":
+            usd = abs(money(r[c_n]))
+        if pd.isna(t) or (np.isnan(amt) and np.isnan(to_amt)):
+            p.skip("row without date or amount")
+            continue
+        if kind in CDC_IGNORE:
+            p.skip("internal Crypto.com move (not taxable)")
+            continue
+        if kind in CDC_BUY:
+            coin, q = (to, abs(to_amt)) if to and to not in CASH else (cur, abs(amt))
+            if coin in CASH:
+                p.skip("cash row")
+                continue
+            p.events.append(Event(t, "buy", coin, q, usd, account))
+        elif kind in CDC_SELL:
+            if cur in CASH:
+                p.skip("cash row")
+                continue
+            p.events.append(Event(t, "sell", cur, abs(amt), usd, account,
+                                  "spent" if kind in ("crypto_payment", "card_top_up") else ""))
+        elif kind in ("crypto_exchange", "dust_conversion_debited", "dust_conversion_credited"):
+            if kind != "dust_conversion_credited" and cur not in CASH and not np.isnan(amt):
+                p.events.append(Event(t, "sell", cur, abs(amt), usd, account, f"swap to {to}" if to else "dust conversion"))
+            if kind == "dust_conversion_credited" and cur not in CASH:
+                p.events.append(Event(t, "buy", cur, abs(amt), usd, account, "dust conversion", order=-1))
+            if to and to not in CASH and not np.isnan(to_amt):
+                p.events.append(Event(t, "buy", to, abs(to_amt), usd, account, f"swap from {cur}", order=-1))
+        elif kind in CDC_OUT:
+            p.events.append(Event(t, "out", cur, abs(amt), account=account)) if cur not in CASH else p.skip("cash row")
+        elif kind in CDC_IN:
+            p.events.append(Event(t, "in", cur, abs(amt), account=account)) if cur not in CASH else p.skip("cash row")
+        elif amt > 0 and cur not in CASH and CDC_INCOME.search(kind):
+            v = usd if not np.isnan(usd) else usd_value(cur, amt, t, t)
+            p.events.append(Event(t, "income", cur, amt, v, account, str(r[c_d]) if c_d else kind))
+        else:
+            p.skip(f"type '{kind}'")
+    return p
+
+
+# ---------------------------------------------------------------- Gemini (CSV saved from the .xlsx export)
+GEMINI_QUOTES = ["GUSD", "USDT", "USDC", "USD", "BTC", "ETH", "EUR", "GBP", "SGD", "DAI"]
+
+
+def parse_gemini(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="Gemini")
+    c_d, c_tm, c_ty = col(df, "Date"), col(df, "Time (UTC)"), col(df, "Type")
+    c_s, c_sp = col(df, "Symbol"), col(df, "Specification")
+    up = {c.strip().upper(): c for c in df.columns}
+    amt_c = lambda c: up.get(f"{c} AMOUNT {c}")
+    fee_c = lambda c: up.get(f"FEE ({c}) {c}")
+    val = lambda r, k: money(r[k]) if k else np.nan
+    times = [to_time(f"{str(r[c_d]).strip()[:10]} {str(r[c_tm]).strip() or '00:00:00'}") for _, r in df.iterrows()]
+    earliest = min([t for t in times if not pd.isna(t)], default=pd.Timestamp.now(tz="UTC"))
+    for (_, r), t in zip(df.iterrows(), times):
+        ty, sym, spec = str(r[c_ty]).strip().lower(), str(r[c_s]).strip().upper(), str(r[c_sp]).strip() if c_sp else ""
+        if pd.isna(t) or not ty:
+            p.skip("summary or empty row")
+            continue
+        if ty in ("buy", "sell"):
+            quote = next((q for q in GEMINI_QUOTES if sym.endswith(q) and len(sym) > len(q)), "")
+            base = sym[: -len(quote)] if quote else ""
+            bq, qq = abs(val(r, amt_c(base))), abs(val(r, amt_c(quote)))
+            fee = abs(val(r, fee_c(quote)))
+            fee = 0.0 if np.isnan(fee) else fee
+            if not base or np.isnan(bq) or np.isnan(qq):
+                p.skip("trade row without amounts")
+                continue
+            if quote in FIAT_OTHER:
+                p.skip("trade in a non-USD currency (only USD is supported)")
+                continue
+            q_usd = qq + (fee if ty == "buy" else -fee) if quote in CASH else usd_value(quote, qq, t, earliest)
+            if ty == "buy":
+                p.events.append(Event(t, "buy", base, bq, q_usd, account, order=-1))
+                if quote not in CASH:
+                    p.events.append(Event(t, "sell", quote, qq + fee, q_usd, account, f"traded for {base}"))
+            else:
+                p.events.append(Event(t, "sell", base, bq, q_usd, account))
+                if quote not in CASH:
+                    p.events.append(Event(t, "buy", quote, qq - fee, q_usd, account, f"from {base}", order=-1))
+        elif ty in ("credit", "debit"):
+            coin = norm_asset(sym)
+            q = abs(val(r, amt_c(coin)))
+            if not coin or coin in CASH or np.isnan(q) or not q:
+                p.skip("cash deposit/withdrawal (not taxable)")
+                continue
+            if ty == "debit":
+                p.events.append(Event(t, "out", coin, q, account=account)) if "withdraw" in spec.lower() else p.skip(f"debit '{spec}'")
+            elif "deposit" in spec.lower():
+                p.events.append(Event(t, "in", coin, q, account=account))
+            else:
+                p.events.append(Event(t, "income", coin, q, usd_value(coin, q, t, earliest), account, spec or "credit"))
+        else:
+            p.skip(f"type '{ty}'")
+    return p
+
+
+# ---------------------------------------------------------------- Cash App
+def parse_cashapp(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="Cash App")
+    c_t, c_ty, c_at, c_aa = col(df, "Date"), col(df, "Transaction Type"), col(df, "Asset Type"), col(df, "Asset Amount")
+    c_amt, c_fee, c_net, c_st, c_px = col(df, "Amount"), col(df, "Fee"), col(df, "Net Amount"), col(df, "Status"), col(df, "Asset Price")
+    for _, r in df.iterrows():
+        t = to_time(re.sub(r"\s+[A-Z]{2,4}$", "", str(r[c_t]).strip()))
+        ty, a, q = str(r[c_ty]).strip().lower(), norm_asset(r[c_at]), abs(money(r[c_aa]))
+        if c_st and re.search(r"fail|cancel|declin|refund", str(r[c_st]), re.I):
+            p.skip("failed or canceled")
+            continue
+        if not a or a in ("NAN",) or a in CASH or np.isnan(q) or not q:
+            p.skip("cash payment (not crypto)")
+            continue
+        if pd.isna(t):
+            p.skip("row without a date")
+            continue
+        net = abs(money(r[c_net])) if c_net else np.nan
+        amt = abs(money(r[c_amt]))
+        fee = abs(money(r[c_fee])) if c_fee else 0.0
+        fee = 0.0 if np.isnan(fee) else fee
+        px = money(r[c_px]) if c_px else np.nan
+        if re.search(r"boost|reward|cash ?back", ty):
+            v = amt if not np.isnan(amt) and amt else (px * q if not np.isnan(px) else usd_value(a, q, t, t))
+            p.events.append(Event(t, "income", a, q, v, account, "Bitcoin Boost / reward"))
+        elif re.search(r"buy|purchase|paid in bitcoin|round up", ty):
+            p.events.append(Event(t, "buy", a, q, net if not np.isnan(net) and net else amt + fee, account))
+        elif re.search(r"sale|sell|sold", ty):
+            p.events.append(Event(t, "sell", a, q, net if not np.isnan(net) and net else amt - fee, account))
+        elif re.search(r"withdraw|sent|send|transfer out|payment sent", ty):
+            p.events.append(Event(t, "out", a, q, account=account))
+        elif re.search(r"deposit|receiv|transfer in", ty):
+            p.events.append(Event(t, "in", a, q, account=account))
+        else:
+            p.skip(f"type '{ty}'")
+    return p
+
+
+# ---------------------------------------------------------------- any other export (Robinhood, PayPal...): match columns by name
+_G_DATE = re.compile(r"^(date|time|timestamp|datetime|activity date|transaction date|trade date|date \(utc\)|date\(utc\)|created at|date & time|completed date)$")
+_G_TYPE = re.compile(r"^(type|side|trans code|transaction type|action|activity|order type|transaction)$")
+_G_ASSET = re.compile(r"^(asset|symbol|instrument|crypto|coin|currency|crypto currency|cryptocurrency|ticker|asset symbol)$")
+_G_QTY = re.compile(r"^(quantity|qty|units|asset amount|crypto amount|amount \(crypto\)|quantity transacted|crypto quantity|shares)$")
+_G_USD = re.compile(r"^(net amount|total|total \(usd\)|total usd|usd amount|amount \(usd\)|market value|value|subtotal|usd value|proceeds|amount)$")
+_G_PX = re.compile(r"^(price|price \(usd\)|price per coin|asset price|unit price|spot price)$")
+_G_FEE = re.compile(r"^(fee|fees|fee \(usd\)|fee usd|fee amount)$")
+
+
+def find_generic(rows: list[list[str]]):
+    for i, r in enumerate(rows[:40]):
+        hdr = [str(c).strip().lower() for c in r]
+        idx = lambda rx: next((j for j, h in enumerate(hdr) if rx.match(h)), -1)
+        d, ty, a, q = idx(_G_DATE), idx(_G_TYPE), idx(_G_ASSET), idx(_G_QTY)
+        if min(d, ty, a, q) < 0:
+            continue
+        u = idx(_G_USD)
+        return {"start": i + 1, "d": d, "ty": ty, "a": a, "q": q, "u": u, "p": idx(_G_PX), "f": idx(_G_FEE),
+                "net": u >= 0 and "net" in hdr[u]}
+    return None
+
+
+def guess_account(name: str) -> str:
+    n = name.lower()
+    for rx, acc in [(r"robinhood", "Robinhood"), (r"paypal", "PayPal"), (r"venmo", "Venmo"), (r"gemini", "Gemini"),
+                    (r"crypto\.?com|cdc", "Crypto.com"), (r"cash ?app|cashapp", "Cash App"), (r"webull", "Webull"),
+                    (r"uphold", "Uphold"), (r"kucoin", "KuCoin"), (r"bitstamp", "Bitstamp"), (r"okx", "OKX")]:
+        if re.search(rx, n):
+            return acc
+    return "My account"
+
+
+def parse_generic(rows: list[list[str]], g: dict, account: str) -> Parsed:
+    p = Parsed(source=f"{account} (columns matched automatically)")
+    p.warnings.append(f"We matched this file's columns automatically. Check a few sales against your {account} records "
+                      "before you rely on the numbers.")
+    cell = lambda r, j: r[j] if 0 <= j < len(r) else ""
+    for r in rows[g["start"]:]:
+        if not any(str(c).strip() for c in r):
+            continue
+        t = to_time(re.sub(r"\s+(PST|PDT|EST|EDT|CST|CDT|MST|MDT)$", "", str(cell(r, g["d"])).strip(), flags=re.I))
+        ty = str(cell(r, g["ty"])).strip().lower()
+        a = norm_asset(re.split(r"[\s\-/]", str(cell(r, g["a"])).strip())[0])
+        q = abs(money(cell(r, g["q"])))
+        if pd.isna(t) or np.isnan(q) or not q or not a:
+            p.skip("row without date, coin or quantity")
+            continue
+        if a in CASH:
+            p.skip("cash row")
+            continue
+        tot = abs(money(cell(r, g["u"]))) if g["u"] >= 0 else np.nan
+        px = money(cell(r, g["p"])) if g["p"] >= 0 else np.nan
+        fee = abs(money(cell(r, g["f"]))) if g["f"] >= 0 else 0.0
+        fee = 0.0 if np.isnan(fee) else fee
+        base = tot if not np.isnan(tot) and tot else (px * q if not np.isnan(px) else np.nan)
+        val = lambda sgn: usd_value(a, q, t, t) if np.isnan(base) else (base if g["net"] else base + sgn * fee)
+        if re.search(r"\bbuy\b|^(bought|purchase)$", ty):
+            p.events.append(Event(t, "buy", a, q, val(1), account))
+        elif re.search(r"\bsell\b|\bsale\b|^sold$", ty):
+            p.events.append(Event(t, "sell", a, q, val(-1), account))
+        elif re.search(r"reward|staking|stake|interest|airdrop|cash ?back|bonus|income|earn", ty):
+            p.events.append(Event(t, "income", a, q, val(0), account, ty))
+        elif re.search(r"send|sent|withdraw|transfer out|payment sent", ty):
+            p.events.append(Event(t, "out", a, q, account=account))
+        elif re.search(r"receiv|deposit|transfer in|payment received", ty):
+            p.events.append(Event(t, "in", a, q, account=account))
+        else:
+            p.skip(f"type '{ty}'")
+    return p
+
+
 def parse_file(name: str, data: bytes) -> Parsed:
     rows = read_any(data)
     if (df := frame_from(rows, {"timestamp", "transaction type", "asset"})) is not None:
@@ -362,11 +590,21 @@ def parse_file(name: str, data: bytes) -> Parsed:
        (df := frame_from(rows, {"market", "type", "amount", "total"})) is not None:
         acc = "Binance.US" if "us" in name.lower() else "Binance"
         return parse_binance(df, acc)
-    if (df := frame_from(rows, {"date", "type", "asset", "quantity"})) is not None:
+    if (df := frame_from(rows, {"timestamp (utc)", "transaction kind", "currency", "amount"})) is not None:
+        return parse_cryptocom(df, "Crypto.com")
+    if (df := frame_from(rows, {"date", "time (utc)", "type", "symbol"})) is not None:
+        return parse_gemini(df, "Gemini")
+    if (df := frame_from(rows, {"transaction type", "asset type", "asset amount"})) is not None:
+        return parse_cashapp(df, "Cash App")
+    if (df := frame_from(rows, {"date", "type", "asset", "quantity"})) is not None and len(df) and re.fullmatch(
+            r"buy|sell|income|reward|staking|interest|airdrop|mining|send|receive|deposit|withdrawal|purchase|sale|spend|"
+            r"transfer in|transfer out|in|out", str(df[col(df, "type")].iloc[0]).strip(), re.I):
         return parse_template(df, "My account")
+    if (g := find_generic(rows)) is not None:
+        return parse_generic(rows, g, guess_account(name))
     p = Parsed(source="Unknown")
     p.warnings.append(f"{name}: couldn't recognize this file. Use the transaction-history export from Coinbase, "
-                      "Kraken (Ledgers) or Binance (Trade History), or our template.")
+                      "Kraken (Ledgers), Binance, Gemini, Crypto.com or Cash App, or our template.")
     return p
 
 
@@ -505,7 +743,7 @@ BOX_TEXT = {
     "C": "Short-term transactions not reported to you on Form 1099-B",
     "F": "Long-term transactions not reported to you on Form 1099-B"}
 SCHED_D_LINE = {"G": "1b", "H": "2", "I": "3", "J": "8b", "K": "9", "L": "10", "C": "3", "F": "10"}
-US_BROKERS = {"Coinbase", "Kraken", "Binance.US"}
+US_BROKERS = {"Coinbase", "Kraken", "Binance.US", "Gemini", "Crypto.com", "Cash App", "Robinhood", "PayPal"}
 DA_CHOICES = {"auto": "Yes: sort each sale by covered / noncovered (recommended)",
               "notreported": "Yes, and basis was NOT reported to the IRS",
               "reported": "Yes, and basis WAS reported to the IRS",
@@ -540,6 +778,38 @@ def schedule_d(g: pd.DataFrame) -> pd.DataFrame:
     for c in ("Proceeds", "Cost basis", "Gain or loss"):
         t[c] = t[c].round(2)
     return t.sort_values("Box")
+
+
+# ---------------------------------------------------------------- tax-software exports
+# TXF (Tax Exchange Format V042), read by TurboTax Desktop. Reference numbers for Form 8949 detail lines:
+# short-term box A/B/C = 321/711/712, long-term box D/E/F = 323/713/714. TXF has no digital-asset (1099-DA) fields yet,
+# so boxes G-L map to their 1099-B twins and the user ticks "digital asset" after import.
+TXF_CODE = {"G": 321, "H": 711, "I": 712, "J": 323, "K": 713, "L": 714, "C": 712, "F": 714}
+
+
+def turbotax_csv(g: pd.DataFrame) -> bytes:
+    """Gain/loss CSV in the five-column layout TurboTax's crypto upload reads."""
+    out = pd.DataFrame({"Currency Name": g["Asset"].astype(str), "Purchase Date": g["Date acquired"],
+                        "Cost Basis": g["Cost basis"].round(2), "Date Sold": g["Date sold"],
+                        "Proceeds": g["Proceeds"].round(2)})
+    return out.to_csv(index=False, float_format="%.2f").encode()
+
+
+def txf_file(g: pd.DataFrame, today: pd.Timestamp | None = None) -> bytes:
+    today = today or pd.Timestamp.now()
+    lines = ["V042", "AGainGauge", "D" + today.strftime("%m/%d/%Y"), "^"]
+    for _, r in g.iterrows():
+        lines += ["TD", f"N{TXF_CODE.get(r['Box'], 712)}", "C1", "L1", f"P{_latin(r['Description'])}",
+                  f"D{r['Date acquired']}", f"D{r['Date sold']}", f"${r['Cost basis']:.2f}", f"${r['Proceeds']:.2f}", "^"]
+    return ("\r\n".join(lines) + "\r\n").encode("latin-1", "replace")
+
+
+def software_csv(g: pd.DataFrame) -> bytes:
+    """Generic 1099-B style CSV for TaxAct, H&R Block, FreeTaxUSA and others (map the columns when importing)."""
+    out = pd.DataFrame({"Description": g["Description"], "Date Acquired": g["Date acquired"], "Date Sold": g["Date sold"],
+                        "Proceeds": g["Proceeds"].round(2), "Cost Basis": g["Cost basis"].round(2),
+                        "Gain or Loss": g["Gain or loss"].round(2), "Term": g["Term"], "Form 8949 Box": g["Box"]})
+    return out.to_csv(index=False, float_format="%.2f").encode()
 
 
 def _latin(s) -> str:
@@ -851,6 +1121,11 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                 "All time, All assets → **Generate report (CSV)**.\n"
                 "- **Kraken:** **Documents** → **Export** → choose **Ledgers**, all time → download and unzip.\n"
                 "- **Binance / Binance.US:** **Orders** → **Spot Order** → **Trade History** → **Export** (CSV).\n"
+                "- **Gemini:** **Transaction History** → download the **.xlsx**, open it and **Save As → CSV**.\n"
+                "- **Crypto.com App:** **Accounts** → history icon → **Export** → **Crypto Wallet** (CSV).\n"
+                "- **Cash App:** on the web at cash.app → **Statements** → **Export CSV**.\n"
+                "- **Robinhood, PayPal and others:** export the crypto transaction history as CSV; we match the "
+                "columns automatically (check a few rows).\n"
                 "- **Anything else** (other exchanges, wallets): fill in our template.\n\n"
                 "Add **all** your exchanges, including past years, so every sale can be matched to the coins "
                 "it came from.")
@@ -1031,6 +1306,28 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         k3.download_button("Holdings (CSV)", _csv(hold), "crypto_holdings.csv", "text/csv", use_container_width=True)
         st.caption("On Form 8949, enter each box's totals with the description \"See attached statement\" and attach the PDF "
                    "(the IRS accepts an attached statement in the same format). Many tax programs can import the Sales CSV.")
+        if len(g):
+            st.markdown("**For your tax software**")
+            t0, t1, t2 = st.columns(3)
+            t0.download_button("TurboTax Desktop (.txf)", txf_file(g), f"gaingauge_turbotax_{year}.txf", "text/plain",
+                               use_container_width=True)
+            t1.download_button("TurboTax crypto upload (CSV)", turbotax_csv(g), f"gaingauge_turbotax_{year}.csv", "text/csv",
+                               use_container_width=True)
+            t2.download_button("H&R Block, TaxAct & others (CSV)", software_csv(g), f"gaingauge_8949_{year}.csv",
+                               "text/csv", use_container_width=True)
+            with st.expander("How to import into TurboTax, H&R Block or TaxAct"):
+                st.markdown(
+                    "- **TurboTax Desktop:** File → Import → From Accounting Software, and pick the **.txf** file. "
+                    "The TXF format doesn't have 1099-DA fields yet, so open each imported sale and mark it as a digital "
+                    "asset and check its Form 8949 box against this report.\n"
+                    "- **TurboTax (crypto upload):** in the Investments section, choose to upload crypto from another "
+                    "source and pick the **TurboTax crypto upload CSV**. TurboTax changes this screen often; if the upload "
+                    "isn't offered, use the summary method below.\n"
+                    "- **H&R Block, TaxAct, FreeTaxUSA and others:** use their 1099-B / crypto CSV import with the "
+                    "**H&R Block, TaxAct & others CSV**, matching the column names when asked.\n"
+                    "- **Works in every program (simplest):** add one entry per Form 8949 box using the totals in the "
+                    "Schedule D table above, with the description \"See attached statement\", and attach the PDF.\n\n"
+                    "Always compare the totals in your tax software with this report before you file.")
     else:
         _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links or {}, email, login)
 
