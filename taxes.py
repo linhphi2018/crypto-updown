@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 
 import numpy as np
+from datetime import datetime
 import pandas as pd
 import streamlit as st
 
@@ -80,8 +81,14 @@ def money(x) -> float:
 
 
 def to_time(x) -> pd.Timestamp:
-    t = pd.to_datetime(str(x).replace(" UTC", "").replace("UTC", "").strip(), utc=True, errors="coerce")
-    return t
+    s = str(x).replace(" UTC", "").replace("UTC", "").strip()
+    try:                                     # fast path for ISO-style dates (most exports); 50x faster than to_datetime
+        d = datetime.fromisoformat(s[:-1] + "+00:00" if s.endswith("Z") else s)
+        t = pd.Timestamp(d)
+        return t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
+    except (ValueError, TypeError):
+        pass
+    return pd.to_datetime(s, utc=True, errors="coerce")
 
 
 # ================================================================ USD prices for crypto-to-crypto
@@ -144,7 +151,7 @@ def parse_template(df: pd.DataFrame, account: str) -> Parsed:
     p = Parsed(source="Template")
     c_t, c_ty, c_a, c_q = col(df, "date", "time"), col(df, "type"), col(df, "asset", "coin"), col(df, "quantity", "amount")
     c_u, c_f, c_acc = col(df, "total_usd", "usd"), col(df, "fee_usd", "fee"), col(df, "account", "exchange")
-    for _, r in df.iterrows():
+    for r in df.to_dict("records"):
         t, ty = to_time(r[c_t]), str(r[c_ty]).strip().lower()
         a, q = norm_asset(r[c_a]), abs(money(r[c_q]))
         usd, fee = money(r[c_u]) if c_u else np.nan, money(r[c_f]) if c_f else 0.0
@@ -186,7 +193,7 @@ def parse_coinbase(df: pd.DataFrame, account: str) -> Parsed:
     c_px = col(df, "Price at Transaction", "Spot Price at Transaction")
     c_sub, c_tot = col(df, "Subtotal"), col(df, "Total (inclusive of fees and/or spread)", "Total")
     c_fee, c_notes = col(df, "Fees and/or Spread", "Fees"), col(df, "Notes")
-    for _, r in df.iterrows():
+    for r in df.to_dict("records"):
         t, ty, a = to_time(r[c_t]), str(r[c_ty]).strip().lower(), norm_asset(r[c_a])
         q = abs(money(r[c_q]))
         cur = str(r[c_cur]).strip().upper() if c_cur else "USD"
@@ -368,7 +375,7 @@ def parse_cryptocom(df: pd.DataFrame, account: str) -> Parsed:
     c_t, c_k, c_d = col(df, "Timestamp (UTC)"), col(df, "Transaction Kind"), col(df, "Transaction Description")
     c_c, c_a, c_tc, c_ta = col(df, "Currency"), col(df, "Amount"), col(df, "To Currency"), col(df, "To Amount")
     c_nu, c_nc, c_n = col(df, "Native Amount (in USD)"), col(df, "Native Currency"), col(df, "Native Amount")
-    for _, r in df.iterrows():
+    for r in df.to_dict("records"):
         t, kind = to_time(r[c_t]), str(r[c_k]).strip().lower()
         cur, amt = norm_asset(r[c_c]), money(r[c_a])
         to = norm_asset(r[c_tc]) if c_tc and str(r[c_tc]).strip() else ""
@@ -475,7 +482,7 @@ def parse_cashapp(df: pd.DataFrame, account: str) -> Parsed:
     p = Parsed(source="Cash App")
     c_t, c_ty, c_at, c_aa = col(df, "Date"), col(df, "Transaction Type"), col(df, "Asset Type"), col(df, "Asset Amount")
     c_amt, c_fee, c_net, c_st, c_px = col(df, "Amount"), col(df, "Fee"), col(df, "Net Amount"), col(df, "Status"), col(df, "Asset Price")
-    for _, r in df.iterrows():
+    for r in df.to_dict("records"):
         t = to_time(re.sub(r"\s+[A-Z]{2,4}$", "", str(r[c_t]).strip()))
         ty, a, q = str(r[c_ty]).strip().lower(), norm_asset(r[c_at]), abs(money(r[c_aa]))
         if c_st and re.search(r"fail|cancel|declin|refund", str(r[c_st]), re.I):
@@ -578,6 +585,12 @@ def parse_generic(rows: list[list[str]], g: dict, account: str) -> Parsed:
         else:
             p.skip(f"type '{ty}'")
     return p
+
+
+@st.cache_data(show_spinner=False, max_entries=24)
+def _parse_cached(name: str, data: bytes) -> Parsed:
+    """Same as parse_file, remembered per file so every click doesn't re-read big exports."""
+    return parse_file(name, data)
 
 
 def parse_file(name: str, data: bytes) -> Parsed:
@@ -816,6 +829,72 @@ def _latin(s) -> str:
     return str(s).encode("latin-1", "replace").decode("latin-1")
 
 
+_COLS = (("(a) Description of property", 150, "L"), ("(b) Date acquired", 70, "L"), ("(c) Date sold or disposed of", 80, "L"),
+         ("(d) Proceeds (sales price)", 95, "R"), ("(e) Cost or other basis", 95, "R"), ("(f) Code(s)", 45, "C"),
+         ("(g) Adjustment", 70, "R"), ("(h) Gain or (loss)", 95, "R"))
+
+
+def _sales_table(pdf, rows: pd.DataFrame, L, m) -> None:
+    """Form 8949 detail rows drawn cell by cell: same layout as an fpdf table, ~10x faster on big files.
+    Column headings repeat at the top of every page."""
+    pad, lh = 3, 11
+    bottom = pdf.h - 40
+
+    def headings():
+        y, x0 = pdf.get_y(), pdf.l_margin
+        hgt = 2 * lh + 2 * pad
+        pdf.set_fill_color(14, 59, 46)
+        pdf.set_draw_color(190, 200, 195)
+        pdf.rect(x0, y, sum(w for _, w, _ in _COLS), hgt, "DF")
+        pdf.set_text_color(255)
+        pdf.set_font("helvetica", "B", 8.5)
+        x = x0
+        for txt, w, a in _COLS:
+            pdf.set_xy(x + pad, y + pad)
+            pdf.multi_cell(w - 2 * pad, lh, txt, align=a, new_x="RIGHT", new_y="TOP")
+            x += w
+        pdf.set_xy(x0, y + hgt)
+        pdf.set_text_color(0)
+        pdf.set_font("helvetica", "", 8.5)
+
+    def line(vals, bold=False, fill=None):
+        desc = vals[0]
+        w0 = _COLS[0][1] - 2 * pad
+        lines = [desc] if pdf.get_string_width(desc) <= w0 else pdf.multi_cell(w0, lh, desc, dry_run=True, output="LINES")
+        hgt = lh * len(lines) + 2 * pad
+        if pdf.get_y() + hgt > bottom:
+            pdf.add_page()
+            headings()
+            if bold:
+                pdf.set_font("helvetica", "B", 8.5)
+        y, x = pdf.get_y(), pdf.l_margin
+        if fill:
+            pdf.set_fill_color(*fill)
+        for (txt, w, a), v in zip(_COLS, vals):
+            pdf.rect(x, y, w, hgt, "DF" if fill else "D")
+            if v:
+                if len(lines) > 1 and v is desc:
+                    pdf.set_xy(x + pad, y + pad)
+                    pdf.multi_cell(w - 2 * pad, lh, v, align=a, new_x="RIGHT", new_y="TOP")
+                else:
+                    pdf.set_xy(x + pad, y + pad)
+                    pdf.cell(w - 2 * pad, lh, v, align=a)
+            x += w
+        pdf.set_xy(pdf.l_margin, y + hgt)
+
+    pdf.set_auto_page_break(False)
+    if pdf.get_y() + 60 > bottom:
+        pdf.add_page()
+    headings()
+    for d, a, sd, pr, cb, gl, miss in zip(rows["Description"], rows["Date acquired"], rows["Date sold"], rows["Proceeds"],
+                                          rows["Cost basis"], rows["Gain or loss"], rows["Missing cost basis"]):
+        line([_latin(str(d) + (" *" if miss == "YES" else "")), str(a), str(sd), m(pr), m(cb), "", "", m(gl)])
+    pdf.set_font("helvetica", "B", 8.5)
+    line(["Totals", "", "", m(L["Proceeds"]), m(L["Cost basis"]), "", "", m(L["Gain or loss"])], bold=True, fill=(238, 243, 240))
+    pdf.set_font("helvetica", "", 8.5)
+    pdf.set_auto_page_break(True, margin=40)
+
+
 def statement_pdf(g: pd.DataFrame, sched: pd.DataFrame, year: int, name: str, method: str, per_acc: bool,
                   income_total: float, has_income: bool) -> bytes:
     """Form 8949 attached statement (Exception 2): a summary page, then one page per box with every sale."""
@@ -893,16 +972,7 @@ def statement_pdf(g: pd.DataFrame, sched: pd.DataFrame, year: int, name: str, me
         pdf.multi_cell(0, 13, _latin(f"Box {b} checked: {BOX_TEXT[b]}"), new_x="LMARGIN", new_y="NEXT")
         pdf.ln(4)
         rows = g[g["Box"] == b]
-        pdf.set_font("helvetica", "", 8.5)
-        with pdf.table(col_widths=(150, 70, 80, 95, 95, 45, 70, 95), headings_style=head, line_height=12, padding=3,
-                       text_align=("LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT", "CENTER", "RIGHT", "RIGHT")) as t:
-            t.row(["(a) Description of property", "(b) Date acquired", "(c) Date sold or disposed of", "(d) Proceeds (sales price)",
-                   "(e) Cost or other basis", "(f) Code(s)", "(g) Adjustment", "(h) Gain or (loss)"])
-            for _, r in rows.iterrows():
-                t.row([_latin(r["Description"] + (" *" if r["Missing cost basis"] == "YES" else "")), r["Date acquired"],
-                       r["Date sold"], m(r["Proceeds"]), m(r["Cost basis"]), "", "", m(r["Gain or loss"])])
-            t.row(["Totals", "", "", m(L["Proceeds"]), m(L["Cost basis"]), "", "", m(L["Gain or loss"])],
-                  style=FontFace(emphasis="BOLD", fill_color=(238, 243, 240)))
+        _sales_table(pdf, rows, L, m)
         if (rows["Missing cost basis"] == "YES").any():
             pdf.set_font("helvetica", "", 8.5)
             pdf.cell(0, 14, "* Missing cost basis: shown as 0.00. Replace with the actual cost before filing.")
@@ -918,6 +988,19 @@ def statement_pdf(g: pd.DataFrame, sched: pd.DataFrame, year: int, name: str, me
 
 
 # ================================================================ page
+def _table(df: pd.DataFrame, fmt: dict) -> None:
+    """st.dataframe with number formatting. Pandas Styler refuses tables over ~262k cells, so big tables
+    (tens of thousands of sales) are formatted as text instead."""
+    if df.size <= 200_000:
+        st.dataframe(df.style.format(fmt), width="stretch", hide_index=True)
+        return
+    d = df.copy()
+    for c, f in fmt.items():
+        if c in d:
+            d[c] = d[c].map(f if callable(f) else (lambda v, f=f: f.format(v) if pd.notna(v) else ""))
+    st.dataframe(d, width="stretch", hide_index=True)
+
+
 def usd(v) -> str:
     return "—" if v is None or (isinstance(v, float) and np.isnan(v)) else (f"-${abs(v):,.2f}" if v < 0 else f"${v:,.2f}")
 
@@ -1166,7 +1249,7 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         parsed.append(("example.csv", parse_file("example.csv", template_csv())))
     for f in files or []:
         try:
-            parsed.append((f.name, parse_file(f.name, f.getvalue())))
+            parsed.append((f.name, _parse_cached(f.name, f.getvalue())))
         except Exception as e:
             st.error(f"{f.name}: couldn't read this file ({e}).")
     if not parsed:
@@ -1248,8 +1331,8 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
 
     if len(sched):
         st.markdown("**Where it goes on your tax return**")
-        st.dataframe(sched.assign(**{"Box": "Box " + sched["Box"], "Schedule D line": "Line " + sched["Schedule D line"]})
-                     .style.format({"Proceeds": usd, "Cost basis": usd, "Gain or loss": usd}), width="stretch", hide_index=True)
+        _table(sched.assign(**{"Box": "Box " + sched["Box"], "Schedule D line": "Line " + sched["Schedule D line"]}),
+               {"Proceeds": usd, "Cost basis": usd, "Gain or loss": usd})
         st.caption("Form 1040 digital asset question: **Yes**."
                    + (f" Schedule 1 (Form 1040), digital assets received as ordinary income: **{usd(inc_v)}**"
                       + (" (line 8v on the 2025 form)." if year >= 2026 else " (line 8v).") if len(inc) else ""))
@@ -1260,7 +1343,7 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
     st.subheader("Sales (Form 8949)")
     if len(g):
         view = g[show] if full else g[show].head(10)
-        st.dataframe(view.style.format(fmt), width="stretch", hide_index=True)
+        _table(view, fmt)
         if not full and len(g) > 10:
             st.caption(f"Showing 10 of {len(g)} sales.")
     else:
@@ -1268,9 +1351,8 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
 
     if len(inc):
         st.subheader("Staking and reward income")
-        st.dataframe(inc.assign(**{"Date received": inc["Date received"].dt.strftime("%m/%d/%Y")})
-                     .style.format({"Value when received (USD)": usd, "Quantity": "{:.8g}"}),
-                     width="stretch", hide_index=True)
+        _table(inc.assign(**{"Date received": inc["Date received"].dt.strftime("%m/%d/%Y")}),
+               {"Value when received (USD)": usd, "Quantity": "{:.8g}"})
 
     st.subheader("What you still hold")
     if len(hold):
@@ -1284,8 +1366,7 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         now_val = h["Asset"].map(prices).astype(float) * h["Quantity"]
         h["Value now"] = now_val.map(usd)
         h["Unrealized gain"] = (now_val - h["Cost basis (USD)"]).map(usd)
-        st.dataframe(h.style.format({"Quantity": "{:.8g}", "Cost basis (USD)": "${:,.2f}", "Average cost": "${:,.4g}"}),
-                     width="stretch", hide_index=True)
+        _table(h, {"Quantity": "{:.8g}", "Cost basis (USD)": "${:,.2f}", "Average cost": "${:,.4g}"})
     else:
         st.write("Nothing left.")
 
@@ -1296,9 +1377,23 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                  "Account", "1099-DA", "Missing cost basis"]] if len(g) else pd.DataFrame(columns=show)
         k0, k1, k2, k3 = st.columns(4)
         if len(g):
-            k0.download_button("Form 8949 statement (PDF)",
-                               statement_pdf(g, sched, year, name, method, per_acc, inc_v, bool(len(inc))),
-                               f"form8949_statement_{year}.pdf", "application/pdf", type="primary", use_container_width=True)
+            pdf_key = (year, name, method, per_acc, round(float(inc_v), 2),
+                       int(pd.util.hash_pandas_object(g[["Description", "Date acquired", "Date sold", "Proceeds",
+                                                         "Cost basis", "Box"]], index=False).sum()))
+            pages = len(g) // 29 + 2
+            slot = k0.empty()
+            cached = st.session_state.get("tax_pdf")
+            pdf_bytes = cached[1] if cached and cached[0] == pdf_key else None
+            if pdf_bytes is None and (len(g) <= 3000 or slot.button(f"Build Form 8949 PDF (about {pages:,} pages)",
+                                                                     type="primary", use_container_width=True,
+                                                                     key="tax_build_pdf")):
+                with st.spinner(f"Building your {pages:,}-page Form 8949 statement"
+                                + (". Big files can take a minute or two; keep this tab open." if len(g) > 3000 else "...")):
+                    pdf_bytes = statement_pdf(g, sched, year, name, method, per_acc, inc_v, bool(len(inc)))
+                st.session_state["tax_pdf"] = (pdf_key, pdf_bytes)
+            if pdf_bytes is not None:
+                slot.download_button("Form 8949 statement (PDF)", pdf_bytes, f"form8949_statement_{year}.pdf",
+                                     "application/pdf", type="primary", use_container_width=True)
         k1.download_button("Sales (CSV)", _csv(out), f"form8949_sales_{year}.csv", "text/csv", use_container_width=True)
         k2.download_button("Income (CSV)", _csv(inc.assign(**{"Date received": inc["Date received"].dt.strftime("%m/%d/%Y")})
                                                  if len(inc) else inc), f"crypto_income_{year}.csv", "text/csv",
