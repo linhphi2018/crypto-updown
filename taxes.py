@@ -1014,7 +1014,8 @@ def _csv(df: pd.DataFrame) -> bytes:
 
 
 # ================================================================ connection tabs
-KEY_NOTE = ("🔒 Your key is used once for this import and is **never saved**. Delete it on the exchange "
+KEY_NOTE = ("🔒 Use a **read-only** key: view/query permissions only, **never trading or withdrawals**. "
+            "Your key is used once for this import and is **never saved**. Delete it on the exchange "
             "afterwards if you like; your report stays until you close this page.")
 
 

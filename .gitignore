@@ -1,0 +1,17 @@
+# Secrets: never commit these (keys live only in Streamlit Cloud → Settings → Secrets)
+.streamlit/secrets.toml
+secrets.toml
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+service-account*.json
+
+# Local junk
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+Thumbs.db
