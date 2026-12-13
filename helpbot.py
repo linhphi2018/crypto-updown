@@ -7,7 +7,7 @@ import streamlit as st
 
 APP = "https://strategy-checker.streamlit.app"
 SITE = "https://linhphi2018.github.io/crypto-updown"
-EMAIL = "linhphi2018@gmail.com"
+EMAIL = "support@getgaingauge.com"
 
 FAQ = [
     dict(q="What is Strategy Checker?", w=0.5, k=["what is", "what does", "about", "explain", "purpose"],

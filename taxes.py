@@ -1183,7 +1183,7 @@ def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login
                 else:
                     st.caption("Coming soon")
     if fit is None:
-        st.caption(f"More than {max(v['limit'] for v in plans.values()):,} transactions? Email linhphi2018@gmail.com.")
+        st.caption(f"More than {max(v['limit'] for v in plans.values()):,} transactions? Email support@getgaingauge.com.")
     st.caption("Already paid? Refresh in a minute. Pay with the same email you sign in with.")
 
 
