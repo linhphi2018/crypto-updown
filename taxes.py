@@ -587,9 +587,10 @@ def parse_generic(rows: list[list[str]], g: dict, account: str) -> Parsed:
     return p
 
 
-@st.cache_data(show_spinner=False, max_entries=24)
+@st.cache_data(show_spinner=False, max_entries=24, ttl=3600)
 def _parse_cached(name: str, data: bytes) -> Parsed:
-    """Same as parse_file, remembered per file so every click doesn't re-read big exports."""
+    """Same as parse_file, remembered per file so every click doesn't re-read big exports.
+    Memory only (never disk), and forgotten after an hour."""
     return parse_file(name, data)
 
 
