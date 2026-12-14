@@ -24,8 +24,10 @@ import exchanges as ex
 import research
 import helpbot
 import taxes
+import attribution
 
 st.set_page_config(page_title="Strategy Checker — test before you trade", page_icon="🧪", layout="centered")
+attribution.capture()   # remember ?src=reddit etc. through sign-in, for Stripe
 
 PLANS = {
     "free":    {"name": "Free",    "price": "$0",         "days": 30,   "trades": False, "luck": False, "csv": False},
@@ -165,7 +167,7 @@ def access_panel() -> str:
                  "pro": cfg.get("pro_link", cfg.get("payment_link"))}
         for p in RANK[RANK.index(plan) + 1:]:
             if links.get(p):
-                st.link_button(f"{PLANS[p]['name']}: {PLANS[p]['price']}", f"{links[p]}?prefilled_email={email}",
+                st.link_button(f"{PLANS[p]['name']}: {PLANS[p]['price']}", attribution.pay_link(links[p], email),
                                type="primary" if p == "pro" else "secondary")
         if plan != "free" and plan != "pro":
             st.caption("Upgrading? Cancel your old plan from your Stripe receipt so you aren't charged twice.")
@@ -203,7 +205,7 @@ def signup_screen(plan: str) -> None:
         cols = st.columns(3)
         for c, p_ in zip(cols, order):
             if links.get(p_):
-                c.link_button(f"{PLANS[p_]['name']}: {PLANS[p_]['price']}", f"{links[p_]}?prefilled_email={email}",
+                c.link_button(f"{PLANS[p_]['name']}: {PLANS[p_]['price']}", attribution.pay_link(links[p_], email),
                               type="primary" if p_ == (want or "pro") else "secondary", use_container_width=True)
         st.caption("Upgrade any time, or keep using the Free plan. Pay with the same email you signed in with.")
 

@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 import exchanges as ex
+import attribution
 
 CASH = {"USD", "USDC", "USDT", "BUSD", "DAI", "PYUSD", "FDUSD", "USDP", "GUSD", "TUSD", "ZUSD"}
 FIAT_OTHER = {"EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "SGD", "ZEUR", "ZGBP", "ZCAD", "ZAUD", "ZJPY", "ZCHF"}
@@ -1227,7 +1228,7 @@ def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login
                 if plan != "free" and order.index(p) <= order.index(plan):
                     st.caption("Your current plan" if p == plan else "Included")
                 elif logged_in and links.get(p):
-                    st.link_button("Choose" if ok else "Too small for your file", f"{links[p]}?prefilled_email={email}",
+                    st.link_button("Choose" if ok else "Too small for your file", attribution.pay_link(links[p], email),
                                    type="primary" if p == fit else "secondary", use_container_width=True, disabled=not ok)
                 elif not logged_in and login:
                     st.button("Sign in to buy", key=f"buy_{p}", on_click=login, use_container_width=True,
