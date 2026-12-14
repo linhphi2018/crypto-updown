@@ -22,7 +22,7 @@ import streamlit as st
 import exchanges as ex
 
 CASH = {"USD", "USDC", "USDT", "BUSD", "DAI", "PYUSD", "FDUSD", "USDP", "GUSD", "TUSD", "ZUSD"}
-FIAT_OTHER = {"EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "ZEUR", "ZGBP", "ZCAD", "ZAUD", "ZJPY", "CHF"}
+FIAT_OTHER = {"EUR", "GBP", "CAD", "AUD", "JPY", "CHF", "SGD", "ZEUR", "ZGBP", "ZCAD", "ZAUD", "ZJPY", "ZCHF"}
 METHODS = {"FIFO (first in, first out)": "FIFO", "HIFO (highest cost first)": "HIFO",
            "LIFO (last in, first out)": "LIFO"}
 EPS = 1e-10
@@ -68,7 +68,7 @@ def norm_asset(a) -> str:
 def money(x) -> float:
     if x is None or (isinstance(x, float) and np.isnan(x)):
         return np.nan
-    s = str(x).strip().replace("$", "").replace(",", "").replace("USD", "").strip()
+    s = re.sub(r"[$€£¥,\u00a0]|USD|EUR|GBP|CAD|AUD|SGD", "", str(x)).strip()
     if s in ("", "-", "nan", "None"):
         return np.nan
     neg = s.startswith("(") and s.endswith(")")
@@ -204,21 +204,28 @@ def parse_coinbase(df: pd.DataFrame, account: str) -> Parsed:
         if pd.isna(t) or np.isnan(q):
             p.skip("row without date or quantity")
             continue
-        if cur not in ("USD", "", "NAN") and ty not in CB_OUT | CB_IN | CB_IGNORE:
-            p.skip(f"priced in {cur} (only USD is supported)")
-            continue
-        if a in CASH and ty not in ("convert",):
+        if (a in CASH or a in FIAT_OTHER) and ty not in ("convert",):
             p.skip("cash deposit/withdrawal (not taxable)")
             continue
         value = sub if not np.isnan(sub) else (px * q if not np.isnan(px) else np.nan)
+        # Rows priced in EUR, GBP, CAD...: the IRS wants US dollars, so value at the coin's USD price that day;
+        # amounts in that currency are turned into coins at the row's own price.
+        fiat = cur not in ("USD", "", "NAN")
+        per_coin = px if not np.isnan(px) and px > 0 else (value / q if not np.isnan(value) and value > 0 and q > 0 else np.nan)
+
+        def amt(x, coin=a):
+            if not fiat:
+                return x
+            coins = q if np.isnan(per_coin) or np.isnan(x) else x / per_coin
+            return usd_value(coin, coins, t, t)
         if ty in CB_BUY:
             cost = tot if not np.isnan(tot) else value + fee
-            p.events.append(Event(t, "buy", a, q, cost, account))
+            p.events.append(Event(t, "buy", a, q, amt(cost), account, f"bought with {cur}" if fiat else ""))
         elif ty in CB_SELL:
             proceeds = tot if not np.isnan(tot) else value - fee
             if not np.isnan(tot) and not np.isnan(sub) and tot > sub:   # some exports show gross total for sells
                 proceeds = sub - fee
-            p.events.append(Event(t, "sell", a, q, proceeds, account))
+            p.events.append(Event(t, "sell", a, q, amt(proceeds), account, f"sold for {cur}" if fiat else ""))
         elif ty == "convert":
             m = re.search(r"converted\s+([\d.,]+)\s+(\w+)\s+to\s+([\d.,]+)\s+(\w+)", str(r[c_notes] if c_notes else ""), re.I)
             if not m:
@@ -226,14 +233,21 @@ def parse_coinbase(df: pd.DataFrame, account: str) -> Parsed:
                 continue
             q1, a1, q2, a2 = money(m.group(1)), norm_asset(m.group(2)), money(m.group(3)), norm_asset(m.group(4))
             gross = value if not np.isnan(value) else tot
+            if fiat:
+                share = (gross - fee) / gross if not np.isnan(gross) and gross > 0 else 1.0
+                cv = usd_value(a1, q1 * share, t, t)
+            else:
+                cv = gross - fee
             if a1 not in CASH:
-                p.events.append(Event(t, "sell", a1, q1, gross - fee, account, f"convert to {a2}"))
+                p.events.append(Event(t, "sell", a1, q1, cv, account, f"convert to {a2}"))
             if a2 not in CASH:
-                p.events.append(Event(t, "buy", a2, q2, gross - fee, account, f"convert from {a1}", order=-1))
+                p.events.append(Event(t, "buy", a2, q2, cv, account, f"convert from {a1}", order=-1))
         elif ty in CB_INCOME or "reward" in ty or "income" in ty:
-            p.events.append(Event(t, "income", a, q, value, account, str(r[c_ty]).strip()))
+            p.events.append(Event(t, "income", a, q, usd_value(a, q, t, t) if fiat else value, account, str(r[c_ty]).strip()))
         elif ty in CB_OUT:
             p.events.append(Event(t, "out", a, q, account=account))
+            if fee > 0 and not np.isnan(per_coin) and per_coin > 0:   # network fee on a send: a small taxable sale
+                p.events.append(Event(t, "sell", a, fee / per_coin, amt(fee), account, "network fee", order=1))
         elif ty in CB_IN:
             p.events.append(Event(t, "in", a, q, account=account))
         elif ty in CB_IGNORE:
@@ -265,8 +279,17 @@ def parse_kraken(df: pd.DataFrame, account: str) -> Parsed:
                 continue
             ga, gq, gfee = given["_a"].iloc[0], -given["_amt"].sum(), given["_fee"].sum()
             ra, rq, rfee = got["_a"].iloc[0], got["_amt"].sum(), got["_fee"].sum()
-            if ga in FIAT_OTHER or ra in FIAT_OTHER:
-                p.skip("trade in a non-USD currency (only USD is supported)")
+            fg, fr = ga in FIAT_OTHER, ra in FIAT_OTHER
+            if (fg or ga in CASH) and (fr or ra in CASH):
+                p.skip("currency exchange (not crypto)")
+                continue
+            if fg:     # bought a coin with EUR/GBP...: value at the coin's USD price, plus the fee share
+                v = usd_value(ra, rq * ((gq + gfee) / gq if gq > 0 else 1.0), t, earliest)
+                p.events.append(Event(t, "buy", ra, rq - rfee, v, account, f"bought with {ga}"))
+                continue
+            if fr:     # sold a coin for EUR/GBP...: value at the coin's USD price, minus the fee share
+                v = usd_value(ga, gq * ((rq - rfee) / rq if rq > 0 else 1.0), t, earliest)
+                p.events.append(Event(t, "sell", ga, gq + gfee, v, account, f"sold for {ra}"))
                 continue
             if ga in CASH and ra not in CASH:          # buy crypto with USD
                 p.events.append(Event(t, "buy", ra, rq - rfee, gq + gfee, account))
@@ -287,7 +310,9 @@ def parse_kraken(df: pd.DataFrame, account: str) -> Parsed:
                 q = amt - fee
                 p.events.append(Event(r["_t"], "income", a, q, usd_value(a, q, r["_t"], earliest), account, "Kraken reward"))
             elif ty == "withdrawal":
-                p.events.append(Event(r["_t"], "out", a, abs(amt) + fee, account=account))
+                p.events.append(Event(r["_t"], "out", a, abs(amt), account=account))
+                if fee > 0:      # network fee: those coins are spent, a small taxable sale
+                    p.events.append(Event(r["_t"], "sell", a, fee, usd_value(a, fee, r["_t"], earliest), account, "network fee", order=1))
             elif ty == "deposit":
                 p.events.append(Event(r["_t"], "in", a, amt - fee, account=account))
             elif ty in ("transfer", "earn", "staking"):
@@ -298,7 +323,7 @@ def parse_kraken(df: pd.DataFrame, account: str) -> Parsed:
 
 
 def split_amount(s) -> tuple[float, str]:
-    m = re.match(r"\s*([-\d.,eE]+)\s*([A-Za-z0-9]+)\s*$", str(s))
+    m = re.match(r"\s*([-+]?[\d.,]+(?:[eE][-+]?\d+)?)\s*([A-Za-z][A-Za-z0-9]*)\s*$", str(s))
     if not m:
         return np.nan, ""
     return money(m.group(1)), norm_asset(m.group(2))
@@ -330,10 +355,22 @@ def parse_binance(df: pd.DataFrame, account: str) -> Parsed:
         if pd.isna(t) or not base or np.isnan(bq) or np.isnan(qq) or side not in ("BUY", "SELL"):
             p.skip("row that isn't a filled buy or sell")
             continue
-        if quote in FIAT_OTHER:
-            p.skip("trade in a non-USD currency (only USD is supported)")
-            continue
         fq = 0.0 if np.isnan(fq) else fq
+        if quote in FIAT_OTHER:      # EUR/GBP... pair: value at the coin's USD price; fee in that currency -> coins
+            fc = bq * fq / qq if fa == quote and qq > 0 else 0.0
+            third = 0.0
+            if fq and fa and fa not in (base, quote) and fa not in FIAT_OTHER:
+                third = usd_value(fa, fq, t, earliest)
+                third = 0.0 if np.isnan(third) else third
+                if fa not in CASH:
+                    p.events.append(Event(t, "sell", fa, fq, third, account, "trading fee"))
+            if side == "BUY":
+                p.events.append(Event(t, "buy", base, bq - (fq if fa == base else 0.0),
+                                      usd_value(base, bq + fc, t, earliest) + third, account, f"bought with {quote}"))
+            else:
+                p.events.append(Event(t, "sell", base, bq + (fq if fa == base else 0.0),
+                                      usd_value(base, bq - fc, t, earliest) - third, account, f"sold for {quote}"))
+            continue
         quote_usd = qq if quote in CASH else usd_value(quote, qq, t, earliest)
         fee_usd = 0.0
         if fq and fa and fa not in (base, quote):    # fee paid in a third coin (BNB): that coin is spent too
@@ -394,14 +431,19 @@ def parse_cryptocom(df: pd.DataFrame, account: str) -> Parsed:
             if coin in CASH:
                 p.skip("cash row")
                 continue
-            p.events.append(Event(t, "buy", coin, q, usd, account))
+            p.events.append(Event(t, "buy", coin, q, usd if not np.isnan(usd) else usd_value(coin, q, t, t), account))
         elif kind in CDC_SELL:
             if cur in CASH:
                 p.skip("cash row")
                 continue
-            p.events.append(Event(t, "sell", cur, abs(amt), usd, account,
+            p.events.append(Event(t, "sell", cur, abs(amt), usd if not np.isnan(usd) else usd_value(cur, abs(amt), t, t), account,
                                   "spent" if kind in ("crypto_payment", "card_top_up") else ""))
         elif kind in ("crypto_exchange", "dust_conversion_debited", "dust_conversion_credited"):
+            if np.isnan(usd):
+                if kind == "dust_conversion_credited" or cur in CASH:
+                    usd = usd_value(to or cur, abs(to_amt if to else amt), t, t)
+                else:
+                    usd = usd_value(cur, abs(amt), t, t)
             if kind != "dust_conversion_credited" and cur not in CASH and not np.isnan(amt):
                 p.events.append(Event(t, "sell", cur, abs(amt), usd, account, f"swap to {to}" if to else "dust conversion"))
             if kind == "dust_conversion_credited" and cur not in CASH:
@@ -449,7 +491,11 @@ def parse_gemini(df: pd.DataFrame, account: str) -> Parsed:
                 p.skip("trade row without amounts")
                 continue
             if quote in FIAT_OTHER:
-                p.skip("trade in a non-USD currency (only USD is supported)")
+                fc = bq * fee / qq if qq > 0 else 0.0
+                if ty == "buy":
+                    p.events.append(Event(t, "buy", base, bq, usd_value(base, bq + fc, t, earliest), account, f"bought with {quote}"))
+                else:
+                    p.events.append(Event(t, "sell", base, bq, usd_value(base, bq - fc, t, earliest), account, f"sold for {quote}"))
                 continue
             q_usd = qq + (fee if ty == "buy" else -fee) if quote in CASH else usd_value(quote, qq, t, earliest)
             if ty == "buy":
@@ -463,11 +509,17 @@ def parse_gemini(df: pd.DataFrame, account: str) -> Parsed:
         elif ty in ("credit", "debit"):
             coin = norm_asset(sym)
             q = abs(val(r, amt_c(coin)))
-            if not coin or coin in CASH or np.isnan(q) or not q:
+            if not coin or coin in CASH or coin in FIAT_OTHER or np.isnan(q) or not q:
                 p.skip("cash deposit/withdrawal (not taxable)")
                 continue
             if ty == "debit":
-                p.events.append(Event(t, "out", coin, q, account=account)) if "withdraw" in spec.lower() else p.skip(f"debit '{spec}'")
+                if "withdraw" in spec.lower():
+                    p.events.append(Event(t, "out", coin, q, account=account))
+                    nf = abs(val(r, fee_c(coin)))
+                    if not np.isnan(nf) and nf > 0:    # network fee: a small taxable sale
+                        p.events.append(Event(t, "sell", coin, nf, usd_value(coin, nf, t, earliest), account, "network fee", order=1))
+                else:
+                    p.skip(f"debit '{spec}'")
             elif "deposit" in spec.lower():
                 p.events.append(Event(t, "in", coin, q, account=account))
             else:
@@ -1432,5 +1484,6 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
     st.caption("How it works: every buy and reward creates a 'lot' with its cost; each sale uses up lots by the "
                "method you picked; held more than one year = long-term. Crypto-to-crypto trades count as a sale of "
                "one coin and a purchase of the other at market value. Stablecoins (USDC, USDT…) are treated as cash. "
-               "Network fees on transfers are not counted. Rewards are income at their value when received. "
+               "Trades in euros, pounds and other currencies are valued at the coin's USD price that day. Network fees for sending "
+               "coins are counted as small sales. Rewards are income at their value when received. "
                + DISCLAIMER)
