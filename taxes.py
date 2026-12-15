@@ -43,6 +43,7 @@ class Event:
     account: str = ""
     note: str = ""
     order: int = 0       # tie-break inside the same timestamp (acquire before dispose)
+    form: str = "8949"   # kind "pnl" only: "8949" margin/perp gain or loss, "6781" Section 1256 (regulated futures)
 
 
 @dataclass
@@ -51,6 +52,8 @@ class Parsed:
     skipped: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     source: str = ""
+    legs: list | None = None          # wallet exports: raw coin movements, joined across files by wallet_events()
+    addr_count: dict = field(default_factory=dict)
 
     def skip(self, what: str):
         self.skipped[what] = self.skipped.get(what, 0) + 1
@@ -152,12 +155,39 @@ def parse_template(df: pd.DataFrame, account: str) -> Parsed:
     p = Parsed(source="Template")
     c_t, c_ty, c_a, c_q = col(df, "date", "time"), col(df, "type"), col(df, "asset", "coin"), col(df, "quantity", "amount")
     c_u, c_f, c_acc = col(df, "total_usd", "usd"), col(df, "fee_usd", "fee"), col(df, "account", "exchange")
+    low = {c.strip().lower(): c for c in df.columns}
+    c_ta, c_tq = low.get("to_asset"), low.get("to_quantity")
+    earliest = None
     for r in df.to_dict("records"):
         t, ty = to_time(r[c_t]), str(r[c_ty]).strip().lower()
         a, q = norm_asset(r[c_a]), abs(money(r[c_q]))
         usd, fee = money(r[c_u]) if c_u else np.nan, money(r[c_f]) if c_f else 0.0
         fee = 0.0 if np.isnan(fee) else fee
         acc = str(r[c_acc]).strip() if c_acc and str(r[c_acc]).strip() else account
+        if ty in ("margin", "margin_pnl", "perp", "perpetual", "futures", "future", "futures_pnl"):
+            # realized profit (+) or loss (-) in total_usd, fees already taken off
+            if pd.isna(t) or np.isnan(usd):
+                p.skip("margin/futures row without date or total_usd")
+                continue
+            f1256 = ty.startswith("future")
+            label = "Regulated futures" if f1256 else "Perpetual futures" if ty.startswith("perp") else "Margin trading"
+            p.events.append(Event(t, "pnl", "", 0.0, usd - fee, acc, f"{label} P&L" + (f" ({a})" if a else ""),
+                                  form="6781" if f1256 else "8949"))
+            continue
+        if ty in ("swap", "trade", "convert", "exchange"):      # DeFi or any coin-for-coin trade
+            ta = norm_asset(r[c_ta]) if c_ta else ""
+            tq = abs(money(r[c_tq])) if c_tq else np.nan
+            if pd.isna(t) or np.isnan(q) or not ta or np.isnan(tq):
+                p.skip("swap without date, quantity, to_asset or to_quantity")
+                continue
+            if earliest is None:
+                earliest = df[c_t].map(to_time).min()
+            gave = usd if not np.isnan(usd) else q if a in CASH else tq if ta in CASH else usd_value(a, q, t, earliest)
+            if a not in CASH:
+                p.events.append(Event(t, "sell", a, q, gave - fee, acc, f"swap to {ta}"))
+            if ta not in CASH:
+                p.events.append(Event(t, "buy", ta, tq, gave + fee if a in CASH else gave, acc, f"swap from {a}", order=-1))
+            continue
         if pd.isna(t) or np.isnan(q) or a in CASH:
             p.skip("row without date/quantity, or a cash row")
             continue
@@ -272,7 +302,27 @@ def parse_kraken(df: pd.DataFrame, account: str) -> Parsed:
     for ref, g in df.groupby(df[c_ref]):
         tys = set(g["_ty"])
         t = g["_t"].min()
-        if tys & {"trade", "spend", "receive"}:
+        if tys & {"margin", "rollover"}:
+            # "margin" = realized profit/loss of a margin position, "rollover" = the charge for keeping it open
+            for _, r in g.iterrows():
+                if r["_ty"] not in ("margin", "rollover"):
+                    continue
+                a, net = r["_a"], r["_amt"] - r["_fee"]
+                if not net:
+                    continue
+                if a in CASH:
+                    p.events.append(Event(r["_t"], "pnl", "", 0.0, net, account, "Kraken margin P&L"))
+                elif a in FIAT_OTHER:
+                    p.skip("margin result paid in a non-USD currency (add it with the template)")
+                else:          # paid in a coin: gain/loss at its value, and the coins arrive or leave
+                    v = usd_value(a, net, r["_t"], earliest)
+                    p.events.append(Event(r["_t"], "pnl", "", 0.0, v, account, f"Kraken margin P&L ({a})"))
+                    if net > 0:
+                        p.events.append(Event(r["_t"], "buy", a, net, v, account, "margin profit received", order=-1))
+                    else:
+                        p.events.append(Event(r["_t"], "sell", a, -net, -v, account, "margin loss paid", order=1))
+            continue
+        if tys & {"trade", "spend", "receive", "settled"}:
             given = g[g["_amt"] < 0]
             got = g[g["_amt"] > 0]
             if given.empty or got.empty:
@@ -640,6 +690,180 @@ def parse_generic(rows: list[list[str]], g: dict, account: str) -> Parsed:
     return p
 
 
+# ---------------------------------------------------------------- wallet exports (Etherscan, Basescan, Arbiscan, Polygonscan...)
+# Files: "Transactions", "Internal Transactions", "Token Transfers (ERC-20)", "NFT Transfers (ERC-721/1155)".
+# Each row becomes a leg (coin in or out). wallet_events() joins legs from all files by transaction hash:
+# something out + something in = a swap (or an NFT buy/sale); only in or only out = a transfer.
+WRAPPED = {"WETH": "ETH", "WBNB": "BNB", "WPOL": "POL", "WMATIC": "POL", "WAVAX": "AVAX"}
+
+
+def find_wallet(rows: list[list[str]]) -> dict | None:
+    for i, r in enumerate(rows[:10]):
+        hdr = [str(c).strip().lower().strip('"') for c in r]
+        idx = lambda pred: next((k for k, h in enumerate(hdr) if pred(h)), -1)
+        iH = idx(lambda h: h in ("txhash", "transaction hash", "tx hash", "hash"))
+        iF, iTo = idx(lambda h: h == "from"), idx(lambda h: h in ("to", "txto"))
+        iT, iD = idx(lambda h: h == "unixtimestamp"), idx(lambda h: re.match(r"^datetime|^date ?time|^date \(utc\)", h))
+        if iH < 0 or iF < 0 or iTo < 0 or (iT < 0 and iD < 0):
+            continue
+        return {"start": i + 1, "iH": iH, "iF": iF, "iTo": iTo, "iT": iT, "iD": iD, "raw": [str(c).strip() for c in r],
+                "iIn": idx(lambda h: h.startswith("value_in")), "iOut": idx(lambda h: h.startswith("value_out")),
+                "iFee": idx(lambda h: re.match(r"^txnfee\((?!usd)", h)), "iFeeUsd": idx(lambda h: h == "txnfee(usd)"),
+                "iTokId": idx(lambda h: h in ("tokenid", "token id")),
+                "iQty": idx(lambda h: h in ("tokenvalue", "quantity", "value", "amount")),
+                "iUsd": idx(lambda h: re.match(r"^usdvalue|^value \(usd\)|^usd value", h)),
+                "iSym": idx(lambda h: h in ("tokensymbol", "token symbol", "symbol")),
+                "iName": idx(lambda h: h in ("tokenname", "token name")),
+                "iCon": idx(lambda h: h in ("contractaddress", "contract address", "token address")),
+                "iStatus": idx(lambda h: h == "status"), "iErr": idx(lambda h: h in ("errcode", "iserror"))}
+    return None
+
+
+def parse_wallet(rows: list[list[str]], w: dict, name: str) -> Parsed:
+    p = Parsed(source="Wallet export", legs=[])
+    cell = lambda r, k: str(r[k]).strip() if 0 <= k < len(r) else ""
+    head = w["raw"][w["iIn"] if w["iIn"] >= 0 else w["iFee"]] if (w["iIn"] >= 0 or w["iFee"] >= 0) else ""
+    m = re.search(r"\(([A-Za-z]+)\)", head)
+    nat = norm_asset(m.group(1) if m else "POL" if re.search("polygon", name, re.I) else
+                     "BNB" if re.search("bsc|bnb", name, re.I) else "ETH")
+    p.source = "Wallet " + ("NFT transfers" if w["iTokId"] >= 0 else "token transfers" if w["iSym"] >= 0 else "transactions")
+    for r in rows[w["start"]:]:
+        if not any(str(c).strip() for c in r):
+            continue
+        h = cell(r, w["iH"]).lower()
+        t = pd.Timestamp(float(cell(r, w["iT"])), unit="s", tz="UTC") if w["iT"] >= 0 and cell(r, w["iT"]) \
+            else to_time(cell(r, w["iD"]))
+        if not h or pd.isna(t):
+            p.skip("row without hash or date")
+            continue
+        frm, to = cell(r, w["iF"]).lower(), cell(r, w["iTo"]).lower()
+        for a in (frm, to):
+            if a:
+                p.addr_count[a] = p.addr_count.get(a, 0) + 1
+        failed = (w["iErr"] >= 0 and cell(r, w["iErr"]) not in ("", "0")) or \
+                 (w["iStatus"] >= 0 and re.search("fail|error", cell(r, w["iStatus"]), re.I))
+
+        def leg(asset, qty, usd=np.nan, nft=False):
+            p.legs.append({"h": h, "t": t, "from": frm, "to": to, "asset": asset, "qty": qty, "usd": usd, "nft": nft})
+        if w["iIn"] >= 0 or w["iOut"] >= 0:                  # native coin (normal or internal transactions)
+            vin = money(cell(r, w["iIn"])) if w["iIn"] >= 0 else 0.0
+            vout = money(cell(r, w["iOut"])) if w["iOut"] >= 0 else 0.0
+            if not failed and vin > 0:
+                leg(nat, vin)
+            if not failed and vout > 0:
+                leg(nat, vout)
+            fee = money(cell(r, w["iFee"])) if w["iFee"] >= 0 else 0.0
+            if fee > 0:
+                p.legs.append({"h": h, "t": t, "from": frm, "to": to, "asset": nat, "qty": 0.0, "fee": fee,
+                               "fee_usd": money(cell(r, w["iFeeUsd"])) if w["iFeeUsd"] >= 0 else np.nan})
+            continue
+        if failed:
+            p.skip("failed transaction")
+            continue
+        sym = cell(r, w["iSym"])
+        if w["iTokId"] >= 0:                                  # NFT: each token is its own asset
+            label = sym or cell(r, w["iName"]) or cell(r, w["iCon"]).lower()[:10]
+            q = abs(money(cell(r, w["iQty"]))) if w["iQty"] >= 0 and cell(r, w["iQty"]) else 1.0
+            leg(f"NFT:{label.upper()}#{cell(r, w['iTokId'])}", q or 1.0, nft=True)
+            continue
+        a, q = norm_asset(WRAPPED.get(sym.upper(), sym)), abs(money(cell(r, w["iQty"])))
+        usd = abs(money(cell(r, w["iUsd"]))) if w["iUsd"] >= 0 else np.nan
+        if not a or np.isnan(q) or not q:
+            p.skip("token row without symbol or amount")
+            continue
+        leg(a, q, usd)
+    return p
+
+
+def own_address(p: Parsed, wallets: list[Parsed]) -> str:
+    """The wallet's own address: in the most rows of its file, ties broken by the other wallet files."""
+    if not p.addr_count:
+        return ""
+    glob = lambda a: sum(q.addr_count.get(a, 0) for q in wallets)
+    return sorted(p.addr_count.items(), key=lambda x: (-x[1], -glob(x[0])))[0][0]
+
+
+def wallet_events(parsed: list[Parsed]) -> list[Event]:
+    wallets = [p for p in parsed if p.legs is not None]
+    groups: dict[str, list[dict]] = {}
+    for p in wallets:
+        own = own_address(p, wallets)
+        if not own:
+            continue
+        acct = f"Wallet {own[:6]}…{own[-4:]}"
+        for l in p.legs:
+            if l.get("fee"):
+                if l["from"] != own:
+                    continue
+                qty = 0.0
+            elif l["to"] == own and l["from"] != own:
+                qty = l["qty"]
+            elif l["from"] == own and l["to"] != own:
+                qty = -l["qty"]
+            else:
+                continue
+            groups.setdefault(own + "|" + l["h"], []).append({**l, "qty": qty, "account": acct})
+    if not groups:
+        return []
+    earliest = min(l["t"] for g in groups.values() for l in g)
+    out = []
+    for g in groups.values():
+        t, acct = g[0]["t"], g[0]["account"]
+        for l in g:
+            if l.get("fee", 0) > 0:          # gas paid in the native coin: a small sale
+                v = l["fee_usd"] if not np.isnan(l["fee_usd"]) else usd_value(l["asset"], l["fee"], t, earliest)
+                out.append(Event(t, "sell", l["asset"], l["fee"], v, acct, "network fee", order=1))
+        net: dict[str, dict] = {}
+        for l in g:
+            if l["qty"]:
+                n = net.setdefault(l["asset"], {"qty": 0.0, "usd": 0.0, "has_usd": True, "nft": l.get("nft", False)})
+                n["qty"] += l["qty"]
+                if np.isnan(l.get("usd", np.nan)):
+                    n["has_usd"] = False
+                else:
+                    n["usd"] += np.sign(l["qty"]) * l["usd"]
+        ins = [(a, n) for a, n in net.items() if n["qty"] > EPS]
+        outs = [(a, n) for a, n in net.items() if n["qty"] < -EPS]
+        if ins and outs:
+            def usd_of(side):
+                if all(n["has_usd"] or a in CASH for a, n in side):
+                    return sum(abs(n["qty"]) if a in CASH else abs(n["usd"]) for a, n in side)
+                return np.nan
+            total = usd_of(outs)
+            if np.isnan(total) or not total:
+                total = usd_of(ins)
+            if np.isnan(total) or not total:
+                coins = [(a, n) for a, n in outs if not n["nft"] and a not in CASH] or \
+                        [(a, n) for a, n in ins if not n["nft"] and a not in CASH]
+                total = usd_value(coins[0][0], abs(coins[0][1]["qty"]), t, earliest) if coins else np.nan
+            is_nft = any(n["nft"] for n in net.values())
+            for a, n in outs:
+                if a not in CASH:
+                    note = ("NFT sale" if n["nft"] else "paid for NFT") if is_nft else "swap to " + ", ".join(x for x, _ in ins)
+                    out.append(Event(t, "sell", a, -n["qty"], total / len(outs), acct, note))
+            for a, n in ins:
+                if a not in CASH:
+                    note = ("NFT bought" if n["nft"] else "NFT sale proceeds") if is_nft else "swap from " + ", ".join(x for x, _ in outs)
+                    out.append(Event(t, "buy", a, n["qty"], total / len(ins), acct, note, order=-1))
+        else:
+            out += [Event(t, "in", a, n["qty"], account=acct) for a, n in ins if a not in CASH]
+            out += [Event(t, "out", a, -n["qty"], account=acct) for a, n in outs if a not in CASH]
+    return out
+
+
+def all_events(parsed: list[Parsed]) -> list[Event]:
+    """Every event from a set of parsed files, with wallet files joined across files."""
+    return [e for p in parsed for e in p.events] + wallet_events(parsed)
+
+
+def form_6781(futures: list[dict], year: int) -> dict:
+    """Form 6781 Part I: net gain/loss on Section 1256 contracts (regulated futures), 40% short / 60% long."""
+    rows = [f for f in futures if f["Date"].year == year]
+    net = round(sum(f["Gain or loss"] for f in rows), 2)
+    short = round(net * 0.4, 2)
+    return {"rows": rows, "net": net, "short40": short, "long60": round(net - short, 2)}
+
+
 @st.cache_data(show_spinner=False, max_entries=24, ttl=3600)
 def _parse_cached(name: str, data: bytes) -> Parsed:
     """Same as parse_file, remembered per file so every click doesn't re-read big exports.
@@ -649,6 +873,8 @@ def _parse_cached(name: str, data: bytes) -> Parsed:
 
 def parse_file(name: str, data: bytes) -> Parsed:
     rows = read_any(data)
+    if (w := find_wallet(rows)) is not None:
+        return parse_wallet(rows, w, name)
     if (df := frame_from(rows, {"timestamp", "transaction type", "asset"})) is not None:
         return parse_coinbase(df, "Coinbase")
     if (df := frame_from(rows, {"refid", "time", "type", "asset", "amount"})) is not None:
@@ -665,7 +891,7 @@ def parse_file(name: str, data: bytes) -> Parsed:
         return parse_cashapp(df, "Cash App")
     if (df := frame_from(rows, {"date", "type", "asset", "quantity"})) is not None and len(df) and re.fullmatch(
             r"buy|sell|income|reward|staking|interest|airdrop|mining|send|receive|deposit|withdrawal|purchase|sale|spend|"
-            r"transfer in|transfer out|in|out", str(df[col(df, "type")].iloc[0]).strip(), re.I):
+            r"transfer in|transfer out|in|out|swap|trade|convert|exchange|margin|margin_pnl|perp|perpetual|futures|future|futures_pnl", str(df[col(df, "type")].iloc[0]).strip(), re.I):
         return parse_template(df, "My account")
     if (g := find_generic(rows)) is not None:
         return parse_generic(rows, g, guess_account(name))
@@ -722,8 +948,22 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
     evs = sorted(events, key=lambda e: (e.time, e.order, 0 if e.kind in ("buy", "income", "in") else 1))
     lots: dict[tuple[str, str], list[Lot]] = {}
     transit: dict[str, list[Lot]] = {}
-    rows, income, notes = [], [], {"missing": 0, "unvalued": 0, "unmatched_in": 0}
+    rows, income, notes = [], [], {"missing": 0, "unvalued": 0, "unmatched_in": 0, "futures": []}
     for e in evs:
+        if e.kind == "pnl":
+            v = e.usd
+            if np.isnan(v):
+                notes["unvalued"] += 1
+                v = 0.0
+            v = round(v, 2)
+            if e.form == "6781":
+                notes["futures"].append({"Date": e.time, "Description": e.note, "Gain or loss": v, "Account": e.account})
+            else:
+                rows.append({"Description": e.note or "Margin trading P&L", "Date acquired": "VARIOUS",
+                             "Date sold": e.time.strftime("%m/%d/%Y"), "Proceeds": max(v, 0.0), "Cost basis": max(-v, 0.0),
+                             "Gain or loss": v, "Term": "Short-term", "Account": e.account, "Asset": "", "Quantity": 0.0,
+                             "Missing cost basis": "", "Note": "margin/futures P&L", "_sold": e.time, "_covered": False})
+            continue
         key = (e.account if per_account else "All accounts", e.asset)
         book = lots.setdefault(key, [])
         if e.qty <= EPS:
@@ -775,6 +1015,8 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
                                      and lot.acquired >= COVERED_FROM),
                 })
                 notes["missing"] += bool(lot.missing)
+    for r in rows:
+        r["NFT"] = "YES" if str(r["Asset"]).startswith("NFT:") else ""
     hold = []
     for (acc, asset), book in lots.items():
         q, c = sum(l.qty for l in book), sum(l.cost for l in book)
@@ -787,6 +1029,18 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
             hold.append({"Account": "Sent out (not matched to a deposit)", "Asset": asset, "Quantity": q,
                          "Cost basis (USD)": c, "Average cost": c / q, "Missing cost basis": ""})
     return pd.DataFrame(rows), pd.DataFrame(income), pd.DataFrame(hold), notes
+
+
+def template_full_csv() -> bytes:
+    """Every row type, with the extra columns for swaps."""
+    return ("date,type,asset,quantity,total_usd,fee_usd,account,to_asset,to_quantity\n"
+            "2025-01-15 10:00,buy,ETH,1,2000,5,MetaMask,,\n"
+            "2025-02-03 18:20,swap,ETH,0.5,1400,3,MetaMask,UNI,120\n"
+            "2025-04-11 09:00,buy,NFT:MyCollection#42,1,600,,MetaMask,,\n"
+            "2025-09-30 21:15,sell,NFT:MyCollection#42,1,900,20,MetaMask,,\n"
+            "2025-06-30 16:00,margin,BTC,,-120.50,,Kraken,,\n"
+            "2025-12-31 23:59,futures,BTC,,850,,Coinbase futures,,\n"
+            "2025-11-02 12:00,perpetual,ETH,,-60,,Offshore exchange,,\n").encode()
 
 
 def template_csv() -> bytes:
@@ -1264,10 +1518,16 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                 "- **Cash App:** on the web at cash.app → **Statements** → **Export CSV**.\n"
                 "- **Robinhood, PayPal and others:** export the crypto transaction history as CSV; we match the "
                 "columns automatically (check a few rows).\n"
+                "- **MetaMask and other Ethereum-type wallets (DeFi swaps, NFTs):** open your address on Etherscan (or "
+                "Basescan, Arbiscan, Polygonscan) and use **Download CSV Export** on each tab: Transactions, Internal "
+                "Transactions, Token Transfers and NFT Transfers. Add them all; we join a swap across files by transaction.\n"
+                "- **Margin and futures:** Kraken margin results come with the Ledgers file. For other exchanges, add one "
+                "template row per closed position with type `margin`, `perpetual` or `futures` (regulated US futures, "
+                "Form 6781) and the profit or loss in total_usd.\n"
                 "- **Anything else** (other exchanges, wallets): fill in our template.\n\n"
                 "Add **all** your exchanges, including past years, so every sale can be matched to the coins "
                 "it came from.")
-            st.download_button("Download template", template_csv(), "crypto_tax_template.csv", "text/csv")
+            st.download_button("Download template", template_full_csv(), "crypto_tax_template.csv", "text/csv")
         files = st.file_uploader("Transaction history CSV files (you can pick several)", type=["csv"],
                                  accept_multiple_files=True, key="tax_files")
         example = st.checkbox("No files handy? Use an example", key="tax_example")
@@ -1312,10 +1572,12 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         st.caption(DISCLAIMER)
         return
 
-    events = [e for _, p in parsed for e in p.events]
+    events = all_events([p for _, p in parsed])
     for name, p in parsed:
         n_sk = sum(p.skipped.values())
-        st.caption(f"✓ **{name}** read as **{p.source}**: {rows(len(p.events))} with buys, sales, rewards or transfers"
+        st.caption(f"✓ **{name}** read as **{p.source}**: "
+                   + (f"{len(p.legs):,} coin movements (joined with your other wallet files)" if p.legs is not None
+                      else f"{rows(len(p.events))} with buys, sales, rewards or transfers")
                    + (f", {rows(n_sk)} skipped" if n_sk else ""))
         if p.skipped:
             with st.expander(f"Skipped rows in {name}"):
@@ -1328,7 +1590,8 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
 
     gains, income, hold, notes = compute(events, method, per_acc)
     years = sorted({t.year for t in (list(gains["_sold"]) if len(gains) else [])}
-                   | {t.year for t in (list(income["Date received"]) if len(income) else [])}, reverse=True)
+                   | {t.year for t in (list(income["Date received"]) if len(income) else [])}
+                   | {f["Date"].year for f in notes["futures"]}, reverse=True)
     if not years:
         st.info("No sales or income yet, so there's nothing taxable. Your holdings are below.")
         year = None
@@ -1392,8 +1655,22 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                    + (f" Schedule 1 (Form 1040), digital assets received as ordinary income: **{usd(inc_v)}**"
                       + (" (line 8v on the 2025 form)." if year >= 2026 else " (line 8v).") if len(inc) else ""))
 
+    f6 = form_6781(notes["futures"], year) if year else {"rows": []}
+    if f6["rows"]:
+        st.markdown(f"**Form 6781 (regulated futures, Section 1256):** net {usd(f6['net'])}, split 60/40 whatever the "
+                    f"holding time: **{usd(f6['short40'])}** short-term (Schedule D line 4) and **{usd(f6['long60'])}** "
+                    "long-term (Schedule D line 11). These are not on Form 8949.")
+        st.caption("For US-regulated futures, such as Coinbase futures. Offshore and on-chain perpetuals are not Section 1256 "
+                   "contracts; enter them as type “perpetual” and they go on Form 8949.")
+        _table(pd.DataFrame(f6["rows"]).assign(Date=lambda d: d["Date"].dt.strftime("%m/%d/%Y")), {"Gain or loss": usd})
+    nft = g[g["NFT"] == "YES"] if len(g) and "NFT" in g.columns else g.iloc[0:0]
+    if len(nft):
+        st.info(f"🖼️ **NFTs:** {len(nft)} NFT sale{'s' if len(nft) != 1 else ''}, {usd(nft['Gain or loss'].sum())} gain or loss. "
+                "The IRS may treat an NFT as a collectible (for example, digital art), with long-term gains taxed at up "
+                "to 28%. Ask your tax pro which of yours are collectibles; they're marked in the NFT column.")
+
     show = ["Description", "Date acquired", "Date sold", "Proceeds", "Cost basis", "Gain or loss", "Term",
-            "Box", "1099-DA", "Account", "Missing cost basis", "Note"]
+            "Box", "1099-DA", "Account", "Missing cost basis", "NFT", "Note"]
     fmt = {"Proceeds": usd, "Cost basis": usd, "Gain or loss": usd}
     st.subheader("Sales (Form 8949)")
     if len(g):
@@ -1414,6 +1691,9 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         h = hold.copy()
         prices = {}
         for coin in h["Asset"].unique():
+            if not re.fullmatch(r"[A-Z0-9]{1,12}", str(coin)):     # NFTs and odd names: no market price
+                prices[coin] = np.nan
+                continue
             try:
                 prices[coin] = ex.spot_price("Coinbase", coin)
             except Exception:
@@ -1485,6 +1765,8 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
     st.caption("How it works: every buy and reward creates a 'lot' with its cost; each sale uses up lots by the "
                "method you picked; held more than one year = long-term. Crypto-to-crypto trades count as a sale of "
                "one coin and a purchase of the other at market value. Stablecoins (USDC, USDT…) are treated as cash. "
-               "Trades in euros, pounds and other currencies are valued at the coin's USD price that day. Network fees for sending "
+               "Trades in euros, pounds and other currencies are valued at the coin's USD price that day. Wallet exports are "
+               "joined by transaction, so a DeFi swap or NFT purchase becomes a sale of what you paid with. Margin results "
+               "are short-term gains or losses; regulated futures go on Form 6781. Network fees for sending "
                "coins are counted as small sales. Rewards are income at their value when received. "
                + DISCLAIMER)
