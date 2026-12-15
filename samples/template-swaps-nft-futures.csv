@@ -1,0 +1,8 @@
+date,type,asset,quantity,total_usd,fee_usd,account,to_asset,to_quantity
+2025-01-15 10:00,buy,ETH,1,2000,5,MetaMask,,
+2025-02-03 18:20,swap,ETH,0.5,1400,3,MetaMask,UNI,120
+2025-04-11 09:00,buy,NFT:MyCollection#42,1,600,,MetaMask,,
+2025-09-30 21:15,sell,NFT:MyCollection#42,1,900,20,MetaMask,,
+2025-06-30 16:00,margin,BTC,,-120.50,,Kraken,,
+2025-12-31 23:59,futures,BTC,,850,,Coinbase futures,,
+2025-11-02 12:00,perpetual,ETH,,-60,,Offshore exchange,,

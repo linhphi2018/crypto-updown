@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import re
+from pathlib import Path
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -1031,6 +1032,10 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
     return pd.DataFrame(rows), pd.DataFrame(income), pd.DataFrame(hold), notes
 
 
+SAMPLES = ["wallet-transactions.csv", "wallet-token-transfers.csv", "wallet-nft-transfers.csv",
+           "kraken-margin-ledgers.csv", "template-swaps-nft-futures.csv"]
+
+
 def template_full_csv() -> bytes:
     """Every row type, with the extra columns for swaps."""
     return ("date,type,asset,quantity,total_usd,fee_usd,account,to_asset,to_quantity\n"
@@ -1531,6 +1536,7 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         files = st.file_uploader("Transaction history CSV files (you can pick several)", type=["csv"],
                                  accept_multiple_files=True, key="tax_files")
         example = st.checkbox("No files handy? Use an example", key="tax_example")
+        example2 = st.checkbox("Use a DeFi & NFT example (sample wallet, Kraken margin, futures)", key="tax_example2")
     with t_cb:
         _coinbase_tab()
     with t_kr:
@@ -1562,6 +1568,11 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
     parsed: list[tuple[str, Parsed]] = list(sources.items())
     if example:
         parsed.append(("example.csv", parse_file("example.csv", template_csv())))
+    if example2:
+        here = Path(__file__).resolve().parent / "samples"
+        for n in SAMPLES:
+            if (here / n).exists():
+                parsed.append((f"example-{n}", parse_file(n, (here / n).read_bytes())))
     for f in files or []:
         try:
             parsed.append((f.name, _parse_cached(f.name, f.getvalue())))
