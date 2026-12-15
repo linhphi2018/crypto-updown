@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy · Strategy Checker</title>
+<meta name="description" content="How Strategy Checker's website, web app and phone app handle your data.">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --ink:#16181d; --muted:#5b6170; --line:#e6e8ee; --bg:#fafbfc; --accent:#c8374b; --good:#16803c; --warn:#b7791f; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:#fff; line-height:1.55; }
+  a { color:var(--accent); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
+  header { border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; justify-content:space-between; align-items:center; height:64px; }
+  .logo { font-weight:700; font-size:18px; text-decoration:none; color:var(--ink); }
+  nav a { margin-left:22px; color:var(--muted); text-decoration:none; font-size:15px; }
+  .btn { display:inline-block; background:var(--accent); color:#fff !important; text-decoration:none; padding:13px 22px; border-radius:10px; font-weight:600; }
+  .btn.ghost { background:#fff; color:var(--ink) !important; border:1px solid var(--line); }
+  .hero { padding: 84px 22px 60px; }
+  .hero h1 { font-size: clamp(34px, 5vw, 54px); line-height:1.08; margin:0 0 18px; letter-spacing:-0.02em; max-width: 760px; }
+  .hero p.lead { font-size: 20px; color:var(--muted); max-width: 640px; margin:0 0 30px; }
+  .hero .ctas a { margin: 0 10px 10px 0; }
+  .small { font-size:14px; color:var(--muted); }
+  section { padding: 64px 0; border-top:1px solid var(--line); }
+  h2 { font-size: 30px; margin:0 0 10px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); margin:0 0 34px; max-width:640px; }
+  .grid3 { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:16px; }
+  .card { border:1px solid var(--line); border-radius:14px; padding:22px; background:#fff; }
+  .card h3 { margin:6px 0 8px; font-size:18px; }
+  .num { display:inline-flex; width:30px; height:30px; border-radius:50%; background:var(--bg); border:1px solid var(--line); align-items:center; justify-content:center; font-weight:700; font-size:14px; }
+  .tools-grid { grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); }
+  a.tool { text-decoration:none; color:inherit; display:block; transition:border-color .15s, transform .15s; }
+  a.tool:hover { border-color:#c8374b; transform:translateY(-2px); }
+  a.tool span { color:#c8374b; font-weight:600; font-size:14px; }
+  .verdicts .card { border-left-width:5px; }
+  .v-good { border-left-color: var(--good) !important; } .v-warn { border-left-color: var(--warn) !important; } .v-bad { border-left-color: var(--bad) !important; }
+  .example { background:var(--bg); border:1px solid var(--line); border-radius:16px; padding:28px; }
+  .example .big { display:flex; gap:34px; flex-wrap:wrap; margin:18px 0; }
+  .example .big div span { display:block; font-size:13px; color:var(--muted); }
+  .example .big div b { font-size:34px; }
+  .pricing { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:16px; }
+  .plan { border:1px solid var(--line); border-radius:16px; padding:28px; }
+  .plan.pro { border:2px solid var(--accent); }
+  .plan .price { font-size:40px; font-weight:700; margin:6px 0 4px; }
+  .plan ul { padding-left:20px; margin:16px 0 24px; }
+  .plan li { margin:6px 0; }
+  details { border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:10px; }
+  summary { cursor:pointer; font-weight:600; }
+  details p { margin:10px 0 0; color:var(--muted); }
+  .disclaimer { background:#fff8eb; border:1px solid #f3dfb6; border-radius:12px; padding:18px 20px; font-size:14px; color:#6b5520; }
+  @media (max-width: 600px) { nav { display:none; } .hero { padding-top:48px; } #sc-bot { right:16px; bottom:86px; height:70vh; } }
+  footer { border-top:1px solid var(--line); padding:30px 0 50px; font-size:14px; color:var(--muted); }
+  footer a { color:var(--muted); margin-right:18px; }
+
+  .doc { max-width: 760px; padding: 48px 22px 64px; }
+  .doc h1 { font-size: 38px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  .doc h2 { font-size: 22px; margin: 34px 0 8px; }
+  .doc p, .doc li { color: #2b2f38; }
+  .doc ul { padding-left: 22px; } .doc li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<header><div class="wrap"><a class="logo" href="index.html">🧪 Strategy Checker</a><nav><a href="index.html">Home</a><a href="https://strategy-checker.streamlit.app/?src=site">Open the app</a></nav></div></header>
+<main class="wrap doc">
+<h1>Privacy Policy</h1>
+<p class="small">Effective December 14, 2026</p>
+<p>Strategy Checker is run by Linh Phi, a sole proprietor in California ("we"). This page explains what data our website, web app (strategy-checker.streamlit.app) and phone app (iPhone and Android) use, and why. Short version: we collect as little as possible, we never sell your data, and the phone app collects nothing at all.</p>
+
+<h2>Phone app</h2>
+<ul>
+<li>The app has no accounts and no analytics. We do not collect any data from the app.</li>
+<li>Price alerts you set are saved only on your phone.</li>
+<li>To show prices, the app asks Coinbase's public market data service for coin prices, and alternative.me for the Fear &amp; Greed index. Those requests contain no personal information.</li>
+<li>Buttons such as "Check a strategy" or "Plans" open our website in your browser, where the sections below apply.</li>
+</ul>
+
+<h2>Web app</h2>
+<ul>
+<li><b>Sign-in:</b> if you sign in, you use Sign in with Google. We receive your name and email address from Google and use them only to recognize you and your plan. We never see or store a password.</li>
+<li><b>Payments:</b> paid plans are processed by Stripe. Your card details go directly to Stripe; we never see or store them. Stripe tells us your email, your plan and its status.</li>
+<li><b>Files you upload</b> (trading signals or exchange exports) are processed in memory to show your results. They are not saved to a database or disk, and the app forgets them within an hour.</li>
+<li><b>Exchange keys:</b> if you connect Kraken or Binance.US, use a read-only key. It is used once for the import, then cleared, and never saved. Coinbase connects through Coinbase's own sign-in, and access is revoked right after the import.</li>
+<li><b>Where you came from:</b> when you arrive from one of our links, the app remembers the channel (for example "reddit" or "tiktok") in a small cookie for 30 days. If you buy a plan, that channel is attached to the Stripe payment so we know which channels work. It contains no personal information.</li>
+<li><b>Our host:</b> the web app runs on Streamlit Community Cloud (Snowflake), which sets its own cookies to keep the app connected and may collect usage statistics under its own privacy policy.</li>
+</ul>
+
+<h2>Website</h2>
+<p>This website is hosted on GitHub Pages, which keeps standard server logs such as IP addresses. The help chat on the page runs in your browser; nothing you type into it is sent to us.</p>
+
+<h2>Email</h2>
+<p>If you email us or sign up for updates, we use your email address only to reply or send those updates. You can ask us to stop at any time.</p>
+
+<h2>What we don't do</h2>
+<ul>
+<li>We don't sell or rent your data.</li>
+<li>We don't use advertising trackers.</li>
+<li>Strategy Checker isn't meant for children under 13, and we don't knowingly collect their data.</li>
+</ul>
+
+<h2>Your choices</h2>
+<p>You can ask us what data we hold about you, or ask us to delete it, by emailing <a href="mailto:support@getgaingauge.com">support@getgaingauge.com</a>. To delete your payment records, we may need to keep some details that tax and accounting rules require.</p>
+
+<h2>Changes and contact</h2>
+<p>If we change this policy, we'll update the date at the top of this page. Questions: <a href="mailto:support@getgaingauge.com">support@getgaingauge.com</a>.</p>
+
+</main>
+<footer>
+  <div class="wrap">
+    <a href="terms.html">Terms of Use</a>
+    <a href="privacy.html">Privacy Policy</a>
+    <a href="mailto:support@getgaingauge.com">Contact</a>
+    <div style="margin-top:12px">© 2026 Linh Phi.</div>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms of Use · Strategy Checker</title>
+<meta name="description" content="The terms for using Strategy Checker's website, web app and phone app.">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --ink:#16181d; --muted:#5b6170; --line:#e6e8ee; --bg:#fafbfc; --accent:#c8374b; --good:#16803c; --warn:#b7791f; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:#fff; line-height:1.55; }
+  a { color:var(--accent); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 22px; }
+  header { border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; justify-content:space-between; align-items:center; height:64px; }
+  .logo { font-weight:700; font-size:18px; text-decoration:none; color:var(--ink); }
+  nav a { margin-left:22px; color:var(--muted); text-decoration:none; font-size:15px; }
+  .btn { display:inline-block; background:var(--accent); color:#fff !important; text-decoration:none; padding:13px 22px; border-radius:10px; font-weight:600; }
+  .btn.ghost { background:#fff; color:var(--ink) !important; border:1px solid var(--line); }
+  .hero { padding: 84px 22px 60px; }
+  .hero h1 { font-size: clamp(34px, 5vw, 54px); line-height:1.08; margin:0 0 18px; letter-spacing:-0.02em; max-width: 760px; }
+  .hero p.lead { font-size: 20px; color:var(--muted); max-width: 640px; margin:0 0 30px; }
+  .hero .ctas a { margin: 0 10px 10px 0; }
+  .small { font-size:14px; color:var(--muted); }
+  section { padding: 64px 0; border-top:1px solid var(--line); }
+  h2 { font-size: 30px; margin:0 0 10px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); margin:0 0 34px; max-width:640px; }
+  .grid3 { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:16px; }
+  .card { border:1px solid var(--line); border-radius:14px; padding:22px; background:#fff; }
+  .card h3 { margin:6px 0 8px; font-size:18px; }
+  .num { display:inline-flex; width:30px; height:30px; border-radius:50%; background:var(--bg); border:1px solid var(--line); align-items:center; justify-content:center; font-weight:700; font-size:14px; }
+  .tools-grid { grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); }
+  a.tool { text-decoration:none; color:inherit; display:block; transition:border-color .15s, transform .15s; }
+  a.tool:hover { border-color:#c8374b; transform:translateY(-2px); }
+  a.tool span { color:#c8374b; font-weight:600; font-size:14px; }
+  .verdicts .card { border-left-width:5px; }
+  .v-good { border-left-color: var(--good) !important; } .v-warn { border-left-color: var(--warn) !important; } .v-bad { border-left-color: var(--bad) !important; }
+  .example { background:var(--bg); border:1px solid var(--line); border-radius:16px; padding:28px; }
+  .example .big { display:flex; gap:34px; flex-wrap:wrap; margin:18px 0; }
+  .example .big div span { display:block; font-size:13px; color:var(--muted); }
+  .example .big div b { font-size:34px; }
+  .pricing { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:16px; }
+  .plan { border:1px solid var(--line); border-radius:16px; padding:28px; }
+  .plan.pro { border:2px solid var(--accent); }
+  .plan .price { font-size:40px; font-weight:700; margin:6px 0 4px; }
+  .plan ul { padding-left:20px; margin:16px 0 24px; }
+  .plan li { margin:6px 0; }
+  details { border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:10px; }
+  summary { cursor:pointer; font-weight:600; }
+  details p { margin:10px 0 0; color:var(--muted); }
+  .disclaimer { background:#fff8eb; border:1px solid #f3dfb6; border-radius:12px; padding:18px 20px; font-size:14px; color:#6b5520; }
+  @media (max-width: 600px) { nav { display:none; } .hero { padding-top:48px; } #sc-bot { right:16px; bottom:86px; height:70vh; } }
+  footer { border-top:1px solid var(--line); padding:30px 0 50px; font-size:14px; color:var(--muted); }
+  footer a { color:var(--muted); margin-right:18px; }
+
+  .doc { max-width: 760px; padding: 48px 22px 64px; }
+  .doc h1 { font-size: 38px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  .doc h2 { font-size: 22px; margin: 34px 0 8px; }
+  .doc p, .doc li { color: #2b2f38; }
+  .doc ul { padding-left: 22px; } .doc li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<header><div class="wrap"><a class="logo" href="index.html">🧪 Strategy Checker</a><nav><a href="index.html">Home</a><a href="https://strategy-checker.streamlit.app/?src=site">Open the app</a></nav></div></header>
+<main class="wrap doc">
+<h1>Terms of Use</h1>
+<p class="small">Effective December 14, 2026</p>
+<p>These terms apply to Strategy Checker's website, web app and phone app, run by Linh Phi, a sole proprietor in California ("we"). By using them, you agree to these terms.</p>
+
+<h2>Research tool, not advice</h2>
+<p>Strategy Checker shows how trading strategies, indicators and signals would have performed on past prices, with fees. It is for education and research only. It is not investment, financial, tax or legal advice, and it does not recommend buying or selling anything. Past results don't predict future ones. You make your own decisions and are responsible for them.</p>
+
+<h2>Accuracy</h2>
+<p>We work hard to get the numbers right, but prices come from outside sources, and results depend on the data and settings you provide. The tools are provided "as is", without warranties of any kind. Check important figures yourself or with a professional.</p>
+
+<h2>Paid plans</h2>
+<ul>
+<li>Paid plans are billed through Stripe, monthly for Strategy Checker plans and yearly for tax report plans, at the price shown when you sign up.</li>
+<li>You can cancel anytime with the "Manage subscription" link in your Stripe receipt email. You keep your plan until the end of the period you paid for.</li>
+<li>If something went wrong with a charge, email us and we'll look into it.</li>
+</ul>
+
+<h2>Fair use</h2>
+<p>Don't misuse the service: no attempts to break, overload or get around its limits, no automated scraping, and no unlawful use.</p>
+
+<h2>Limitation of liability</h2>
+<p>To the extent the law allows, we are not liable for trading or investment losses, or for indirect or consequential damages, from using Strategy Checker. Our total liability for any claim is limited to the amount you paid us in the 12 months before it.</p>
+
+<h2>Changes</h2>
+<p>We may update the service or these terms. If we change the terms, we'll update the date at the top. Continuing to use Strategy Checker means you accept the updated terms.</p>
+
+<h2>Contact</h2>
+<p>These terms are governed by California law. Questions: <a href="mailto:support@getgaingauge.com">support@getgaingauge.com</a>.</p>
+
+</main>
+<footer>
+  <div class="wrap">
+    <a href="terms.html">Terms of Use</a>
+    <a href="privacy.html">Privacy Policy</a>
+    <a href="mailto:support@getgaingauge.com">Contact</a>
+    <div style="margin-top:12px">© 2026 Linh Phi.</div>
+  </div>
+</footer>
+</body>
+</html>
