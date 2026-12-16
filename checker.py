@@ -59,9 +59,9 @@ RANK = ["free", "starter", "plus", "pro"]
 
 TAX_PLANS = {   # yearly crypto tax report plans (separate Stripe prices), smallest first
     "tax_lite":        {"name": "Lite",    "price": "$39/year",    "limit": 100,    "cents": 3900},
-    "tax_lite_plus":   {"name": "Lite+",   "price": "$89/year",    "limit": 250,    "cents": 8900},
-    "tax_active":      {"name": "Active",  "price": "$189/year",   "limit": 1000,   "cents": 18900},
-    "tax_active_plus": {"name": "Active+", "price": "$259/year",   "limit": 2500,   "cents": 25900},
+    "tax_lite_plus":   {"name": "Lite+",   "price": "$89/year",    "limit": 1000,    "cents": 8900},
+    "tax_active":      {"name": "Active",  "price": "$189/year",   "limit": 3000,   "cents": 18900},
+    "tax_active_plus": {"name": "Active+", "price": "$259/year",   "limit": 5000,   "cents": 25900},
     "tax_max":         {"name": "Max",     "price": "$499/year",   "limit": 10000,  "cents": 49900},
     "tax_max_plus":    {"name": "Max+",    "price": "$1,899/year", "limit": 50000,  "cents": 189900},
 }

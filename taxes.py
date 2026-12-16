@@ -780,6 +780,70 @@ def parse_wallet(rows: list[list[str]], w: dict, name: str) -> Parsed:
     return p
 
 
+# ---------------------------------------------------------------- Solana wallets (Solscan account → Transfers → Export CSV)
+SOL_MINTS = {"So11111111111111111111111111111111111111111": "SOL", "So11111111111111111111111111111111111111112": "SOL",
+             "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": "USDC", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": "USDT",
+             "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN": "JUP", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": "BONK",
+             "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm": "WIF", "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs": "ETH",
+             "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh": "BTC", "27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4": "JLP",
+             "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3": "PYTH", "rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof": "RENDER"}
+
+
+def find_solana(rows: list[list[str]]) -> dict | None:
+    for i, r in enumerate(rows[:10]):
+        hdr = [str(c).strip().lower() for c in r]
+        f = lambda rx: next((k for k, h in enumerate(hdr) if re.fullmatch(rx, h)), -1)
+        iS, iF, iTo = f(r"signature|trans(action)? ?id|tx ?hash|transaction hash"), f(r"from( address)?"), f(r"to( address)?")
+        iTok, iA, iT = f(r"token address|token|mint|token mint"), f(r"amount"), f(r"block ?time|time|human ?time|date")
+        if min(iS, iF, iTo, iTok, iA, iT) < 0:
+            continue
+        if not any(re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", str(x[iF] if iF < len(x) else "").strip()) for x in rows[i + 1:i + 30]):
+            continue
+        return {"start": i + 1, "iS": iS, "iF": iF, "iTo": iTo, "iTok": iTok, "iA": iA, "iT": iT,
+                "iDec": f(r"decimals|token decimals"), "iSym": f(r"token symbol|symbol"), "iHT": f(r"human ?time"),
+                "iVal": f(r"value|value \(usd\)|usd value")}
+    return None
+
+
+def parse_solana(rows: list[list[str]], w: dict) -> Parsed:
+    p = Parsed(source="Solana wallet (Solscan)", legs=[])
+    cell = lambda r, k: str(r[k]).strip() if 0 <= k < len(r) else ""
+    for r in rows[w["start"]:]:
+        if not any(str(c).strip() for c in r):
+            continue
+        h, raw = cell(r, w["iS"]), cell(r, w["iT"])
+        t = pd.Timestamp(int(raw), unit="s", tz="UTC") if re.fullmatch(r"\d{9,11}", raw) else to_time(raw)
+        if pd.isna(t) and w["iHT"] >= 0:
+            t = to_time(cell(r, w["iHT"]))
+        frm, to = cell(r, w["iF"]), cell(r, w["iTo"])
+        if not h or pd.isna(t):
+            p.skip("row without signature or date")
+            continue
+        for a in (frm, to):
+            if a:
+                p.addr_count[a] = p.addr_count.get(a, 0) + 1
+        mint = cell(r, w["iTok"])
+        sym = norm_asset(cell(r, w["iSym"])) if w["iSym"] >= 0 and cell(r, w["iSym"]) else \
+            SOL_MINTS.get(mint) or (f"SPL:{mint[:4]}…{mint[-4:]}" if mint else "SOL")
+        q = abs(money(cell(r, w["iA"])))
+        try:
+            dec = int(cell(r, w["iDec"])) if w["iDec"] >= 0 else 0
+        except ValueError:
+            dec = 0
+        if dec > 0 and re.fullmatch(r"\d+", cell(r, w["iA"])):
+            q = q / 10 ** dec
+        if np.isnan(q) or not q:
+            p.skip("row without amount")
+            continue
+        usd = abs(money(cell(r, w["iVal"]))) if w["iVal"] >= 0 else np.nan
+        p.legs.append({"h": h, "t": t, "from": frm, "to": to, "asset": sym, "qty": q, "usd": usd, "nft": False})
+    if any(l["asset"].startswith("SPL:") for l in p.legs):
+        p.warnings.append("Some Solana tokens couldn't be named from their address; they're listed as SPL:… and can't be "
+                          "priced. Swaps paid with SOL or USDC still get a value.")
+    p.warnings.append("Solana support is new: check a few transactions against your wallet before relying on the numbers.")
+    return p
+
+
 def own_address(p: Parsed, wallets: list[Parsed]) -> str:
     """The wallet's own address: in the most rows of its file, ties broken by the other wallet files."""
     if not p.addr_count:
@@ -1131,6 +1195,8 @@ def parse_file(name: str, data: bytes) -> Parsed:
     rows = read_any(data)
     if (w := find_wallet(rows)) is not None:
         return parse_wallet(rows, w, name)
+    if (sw := find_solana(rows)) is not None:
+        return parse_solana(rows, sw)
     if (df := frame_from(rows, {"timestamp", "transaction type", "asset"})) is not None:
         return parse_coinbase(df, "Coinbase")
     if (df := frame_from(rows, {"refid", "time", "type", "asset", "amount"})) is not None:
@@ -1381,7 +1447,10 @@ TXF_CODE = {"G": 321, "H": 711, "I": 712, "J": 323, "K": 713, "L": 714, "C": 712
 
 def turbotax_csv(g: pd.DataFrame) -> bytes:
     """Gain/loss CSV in the five-column layout TurboTax's crypto upload reads."""
-    out = pd.DataFrame({"Currency Name": g["Asset"].astype(str), "Purchase Date": g["Date acquired"],
+    # margin/futures P&L rows have no coin and "VARIOUS" as acquired date: use the description and the sale date
+    name = g["Asset"].astype(str).where(g["Asset"].astype(str).str.len() > 0, g["Description"].astype(str))
+    bought = g["Date acquired"].where(g["Date acquired"] != "VARIOUS", g["Date sold"])
+    out = pd.DataFrame({"Currency Name": name, "Purchase Date": bought,
                         "Cost Basis": g["Cost basis"].round(2), "Date Sold": g["Date sold"],
                         "Proceeds": g["Proceeds"].round(2)})
     return out.to_csv(index=False, float_format="%.2f").encode()
@@ -1787,6 +1856,8 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                 "- **Gemini:** **Transaction History** → download the **.xlsx**, open it and **Save As → CSV**.\n"
                 "- **Crypto.com App:** **Accounts** → history icon → **Export** → **Crypto Wallet** (CSV).\n"
                 "- **Cash App:** on the web at cash.app → **Statements** → **Export CSV**.\n"
+                "- **Solana wallets (Phantom, Solflare…):** your address on **solscan.io** → **Transfers** → "
+                "**Export CSV**, all dates (new: check a few rows).\n"
                 "- **Uphold:** **Activity** → download icon → **Transaction history** (CSV).\n"
                 "- **Bitstamp:** **Transactions** → **Export** → All (CSV).\n"
                 "- **KuCoin:** **Orders → Spot Trade History → Export** → Spot Orders → **Filled Orders** (CSV).\n"
@@ -2027,6 +2098,9 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                                use_container_width=True)
             t2.download_button("H&R Block, TaxAct & others (CSV)", software_csv(g), f"gaingauge_8949_{year}.csv",
                                "text/csv", use_container_width=True)
+            st.caption("Did GainGauge save you time? A one-sentence review helps other people trust it: "
+                       "[send yours](mailto:support@getgaingauge.com?subject=My%20GainGauge%20review&body=In%20one%20sentence%3A%20"
+                       "%0A%0AName%20or%20initials%20to%20show%20(or%20%22anonymous%22)%3A%20) and say how you'd like your name shown.")
             with st.expander("How to import into TurboTax, H&R Block or TaxAct"):
                 st.markdown(
                     "- **TurboTax Desktop:** File → Import → From Accounting Software, and pick the **.txf** file. "
