@@ -62,12 +62,16 @@ class Parsed:
 
 def norm_asset(a) -> str:
     a = str(a).strip().upper()
-    a = re.sub(r"\.(S|F|M|B|P|HOLD)$", "", a)            # Kraken staking/earn variants: ETH2.S, DOT.F ...
+    a = re.sub(r"\.(S|F|M|B|P|HOLD|E)$", "", a)          # Kraken staking/earn variants (ETH2.S, DOT.F) and bridged (USDC.e)
     kraken = {"XXBT": "BTC", "XBT": "BTC", "XBT.M": "BTC", "XXDG": "DOGE", "XDG": "DOGE", "XETH": "ETH",
               "XXRP": "XRP", "XLTC": "LTC", "XXLM": "XLM", "XETC": "ETC", "XZEC": "ZEC", "XXMR": "XMR",
               "XREP": "REP", "XMLN": "MLN", "ZUSD": "USD", "ZEUR": "EUR", "ZGBP": "GBP", "ZCAD": "CAD",
               "ZJPY": "JPY", "ZAUD": "AUD", "ETH2": "ETH"}
-    return kraken.get(a, a)
+    return kraken.get(a) or BRIDGED.get(a) or a
+
+
+# the same coin under a bridge's name (moving it between chains is a transfer, not a sale)
+BRIDGED = {"USDBC": "USDC", "AXLUSDC": "USDC", "BTCB": "BTC", "WETH": "ETH", "BTC.B": "BTC"}
 
 
 def money(x) -> float:
@@ -872,6 +876,257 @@ def _parse_cached(name: str, data: bytes) -> Parsed:
     return parse_file(name, data)
 
 
+# ================================================================ more exchanges: Uphold, Bitstamp, KuCoin, OKX, Bybit
+MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+
+
+def parse_loose(x, offset_min: int = 0) -> pd.Timestamp:
+    """Dates like 'Jan. 02, 2017, 09:06 PM' (Bitstamp) or 'Thu Jun 11 2020 16:01:58 GMT+0000' (Uphold)."""
+    s = str(x if x is not None else "").strip()
+    m = re.match(r"^(?:[A-Za-z]{3},?\s+)?([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?"
+                 r"\s*(?:(?:GMT|UTC)\s*([+-])(\d{2}):?(\d{2}))?", s, re.I)
+    if m and m.group(1).lower() in MONTHS:
+        h = int(m.group(4))
+        if m.group(7):
+            h = h % 12 + (12 if m.group(7).lower() == "pm" else 0)
+        t = pd.Timestamp(year=int(m.group(3)), month=MONTHS[m.group(1).lower()], day=int(m.group(2)), hour=h,
+                         minute=int(m.group(5)), second=int(m.group(6) or 0), tz="UTC")
+        off = ((-1 if m.group(8) == "-" else 1) * (int(m.group(9)) * 60 + int(m.group(10)))) if m.group(8) else offset_min
+        return t - pd.Timedelta(minutes=off)
+    t = to_time(s)
+    if pd.isna(t) or not offset_min or re.search(r"(Z|[+-]\d{2}:?\d{2}|UTC|GMT)$", s, re.I):
+        return t
+    return t - pd.Timedelta(minutes=offset_min)
+
+
+def header_offset(h) -> int:
+    m = re.search(r"UTC\s*([+-])(\d{1,2})(?::?(\d{2}))?", str(h or ""), re.I)
+    return ((-1 if m.group(1) == "-" else 1) * (int(m.group(2)) * 60 + int(m.group(3) or 0))) if m else 0
+
+
+PAIR_QUOTES = ["USDT", "USDC", "FDUSD", "BUSD", "TUSD", "DAI", "USD", "EUR", "GBP", "BTC", "ETH", "BNB", "EURC", "PYUSD"]
+
+
+def split_pair(sym) -> tuple[str, str]:
+    s = str(sym or "").strip().upper()
+    m = re.fullmatch(r"([A-Z0-9]+)[-/_ ]([A-Z0-9]+)", s)
+    if m:
+        return norm_asset(m.group(1)), norm_asset(m.group(2))
+    for q in PAIR_QUOTES:
+        if s.endswith(q) and len(s) > len(q):
+            return norm_asset(s[:-len(q)]), norm_asset(q)
+    return norm_asset(s), ""
+
+
+def trade_events(p: Parsed, t, side, base, bq, quote, qq, fee, fee_cur, account, earliest):
+    """One exchange trade. side 'buy' = got base, paid quote; 'sell' = gave base, got quote."""
+    if not base or np.isnan(bq) or not bq or np.isnan(qq):
+        p.skip("trade row without amounts")
+        return
+    if base in CASH:
+        p.skip("cash-to-cash trade")
+        return
+    fee = 0.0 if fee is None or np.isnan(fee) else abs(fee)
+    fee_cur = norm_asset(fee_cur or quote)
+    value = qq if quote in CASH else usd_value(base, bq, t, earliest) if (quote in FIAT_OTHER or not quote) \
+        else usd_value(quote, qq, t, earliest)
+    cash_fee = fee if fee and fee_cur in CASH else 0.0
+    crypto_quote = bool(quote) and quote not in CASH and quote not in FIAT_OTHER
+    if side == "buy":
+        got = bq - fee if fee and fee_cur == base else bq
+        p.events.append(Event(t, "buy", base, got, value + cash_fee, account, f"swap from {quote}" if crypto_quote else "", order=-1))
+        if crypto_quote:
+            p.events.append(Event(t, "sell", quote, qq + (fee if fee_cur == quote else 0), value, account, f"swap to {base}"))
+    else:
+        p.events.append(Event(t, "sell", base, bq, value - cash_fee, account, f"swap to {quote}" if crypto_quote else ""))
+        if crypto_quote:
+            p.events.append(Event(t, "buy", quote, qq - (fee if fee_cur == quote else 0), value, account, f"swap from {base}", order=-1))
+    if fee and fee_cur not in CASH and fee_cur not in (base, quote) and fee_cur not in FIAT_OTHER:
+        p.events.append(Event(t, "sell", fee_cur, fee, usd_value(fee_cur, fee, t, earliest), account, "trading fee", order=1))
+
+
+def _key(r: dict, pattern: str):
+    return next((k for k in r if re.fullmatch(pattern, k.strip(), re.I)), None)
+
+
+def _earliest(times) -> pd.Timestamp:
+    ok = [x for x in times if not pd.isna(x)]
+    return min(ok) if ok else pd.Timestamp.now(tz="UTC")
+
+
+def parse_uphold(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="Uphold")
+    recs = df.to_dict("records")
+    g = lambda r, n: r.get(col(df, n), "")
+    times = [parse_loose(g(r, "Date")) for r in recs]
+    earliest = _earliest(times)
+    for r, t in zip(recs, times):
+        if re.search("fail|cancel|pending", str(g(r, "Status")), re.I):
+            p.skip("failed or pending transaction")
+            continue
+        oc, dc = norm_asset(g(r, "Origin Currency")), norm_asset(g(r, "Destination Currency"))
+        oa, da = abs(money(g(r, "Origin Amount"))), abs(money(g(r, "Destination Amount")))
+        orig, dest = str(g(r, "Origin")).strip().lower(), str(g(r, "Destination")).strip().lower()
+        fee, fc = abs(money(g(r, "Fee Amount"))), norm_asset(g(r, "Fee Currency") or oc)
+        if pd.isna(t) or (np.isnan(oa) and np.isnan(da)):
+            p.skip("row without date or amount")
+            continue
+        fiat = lambda c: c in CASH or c in FIAT_OTHER
+        if oc == dc:
+            if fiat(oc):
+                p.skip("cash deposit/withdrawal (not taxable)")
+            elif dest == "uphold" and orig != "uphold":
+                p.events.append(Event(t, "in", oc, da, account=account))
+            elif orig == "uphold" and dest != "uphold":
+                p.events.append(Event(t, "out", oc, da, account=account))
+                if fee and not np.isnan(fee) and fc == oc:
+                    p.events.append(Event(t, "sell", oc, fee, usd_value(oc, fee, t, earliest), account, "network fee", order=1))
+            else:
+                p.skip("internal Uphold move")
+            continue
+        if orig != "uphold" and not fiat(oc):
+            p.events.append(Event(t, "in", oc, oa, account=account, order=-2))
+        if fiat(oc):
+            trade_events(p, t, "buy", dc, da, oc, oa, fee, fc, account, earliest)
+        else:
+            trade_events(p, t, "sell", oc, oa, dc, da, fee, fc, account, earliest)
+        if dest != "uphold" and not fiat(dc):
+            p.events.append(Event(t, "out", dc, da, account=account, order=2))
+    return p
+
+
+def parse_bitstamp(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="Bitstamp")
+    recs = df.to_dict("records")
+
+    def split(v, cur):
+        s = str(v if v is not None else "").strip()
+        m = re.fullmatch(r"(-?[\d.,]+)\s+([A-Za-z0-9]+)", s)
+        return (abs(money(m.group(1))), norm_asset(m.group(2))) if m else (abs(money(s)), norm_asset(cur or ""))
+    times = [parse_loose(r.get(col(df, "Datetime"), "")) for r in recs]
+    earliest = _earliest(times)
+    for r, t in zip(recs, times):
+        ty = str(r.get(_key(r, "type") or "", "")).strip().lower()
+        sub = str(r.get(_key(r, "sub ?type") or "", "")).strip().lower()
+        amt, ac = split(r.get(_key(r, "amount")), r.get(_key(r, "amount currency")))
+        val, vc = split(r.get(_key(r, "value")), r.get(_key(r, "value currency")))
+        fee, fc = split(r.get(_key(r, "fee")), r.get(_key(r, "fee currency")) or vc)
+        if pd.isna(t) or np.isnan(amt):
+            p.skip("row without date or amount")
+            continue
+        fiat = ac in CASH or ac in FIAT_OTHER
+        if ty in ("market", "trade"):
+            if sub not in ("buy", "sell"):
+                p.skip("trade without buy/sell")
+                continue
+            trade_events(p, t, sub, ac, amt, vc, val, fee, fc, account, earliest)
+        elif "deposit" in ty:
+            p.skip("cash deposit (not taxable)") if fiat else p.events.append(Event(t, "in", ac, amt, account=account))
+        elif "withdraw" in ty:
+            p.skip("cash withdrawal (not taxable)") if fiat else p.events.append(Event(t, "out", ac, amt, account=account))
+        elif re.search("stak|reward|earn|interest", ty + " " + sub) and ac not in CASH:
+            p.events.append(Event(t, "income", ac, amt, usd_value(ac, amt, t, earliest), account, ty))
+        elif re.search("sub account|transfer", ty):
+            p.skip("transfer between your Bitstamp accounts")
+        else:
+            p.skip(f"type '{ty}'")
+    return p
+
+
+def parse_kucoin(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="KuCoin")
+    recs = df.to_dict("records")
+    if not recs:
+        return p
+    kt = next((k for k in recs[0] if re.match(r"filled time", k, re.I)), None) or \
+        next((k for k in recs[0] if re.match(r"order time", k, re.I)), None)
+    off = header_offset(kt)
+    times = [parse_loose(r.get(kt, ""), off) for r in recs]
+    earliest = _earliest(times)
+    for r, t in zip(recs, times):
+        g = lambda n: r.get(col(df, n), "")
+        if re.search("cancel", str(g("Status")), re.I) and not money(g("Filled Amount")) > 0:
+            p.skip("canceled order")
+            continue
+        base, quote = split_pair(g("Symbol"))
+        side = str(g("Side")).strip().lower()
+        if pd.isna(t):
+            p.skip("row without date")
+            continue
+        if side not in ("buy", "sell"):
+            p.skip(f"side '{side}'")
+            continue
+        trade_events(p, t, side, base, abs(money(g("Filled Amount"))), quote, abs(money(r.get(_key(r, "filled volume"), ""))),
+                     money(g("Fee")), r.get(_key(r, "fee currency"), ""), account, earliest)
+    if off == 0:
+        p.warnings.append("KuCoin: times read as UTC. If you picked another time zone when exporting, sales near "
+                          "midnight could land on the wrong day.")
+    return p
+
+
+def parse_okx(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="OKX")
+    recs = df.to_dict("records")
+    times = [parse_loose(r.get(col(df, "Time"), "")) for r in recs]
+    earliest, seen = _earliest(times), set()
+    for r, t in zip(recs, times):
+        g = lambda k: r.get(k, "") if k else ""
+        tt = str(g(_key(r, "trade type"))).strip().lower()
+        if tt and tt != "spot":
+            p.skip(f"{tt} trade (add futures and margin results with the template)")
+            continue
+        base, quote = split_pair(re.sub(r"-SPOT$", "", str(g(_key(r, "symbol|instrument"))), flags=re.I))
+        side = str(g(_key(r, "action|side|type"))).strip().lower()
+        amt = abs(money(g(_key(r, "amount"))))
+        unit = norm_asset(g(_key(r, "trading unit|unit")) or base)
+        px = money(g(_key(r, "filled price|fill price")))
+        if pd.isna(t) or np.isnan(amt) or side not in ("buy", "sell"):
+            p.skip("row without date, side or amount")
+            continue
+        def num(v):
+            return f"{v:g}" if not np.isnan(v) else "nan"
+        key = "|".join([str(g(_key(r, "order id"))), str(g(_key(r, "time"))), num(amt), num(px), side])
+        if key in seen:
+            continue
+        seen.add(key)
+        bq = amt / px if unit == quote and px else amt
+        qq = amt if unit == quote else amt * px
+        trade_events(p, t, side, base, bq, quote, qq, money(g(_key(r, "fee"))), g(_key(r, "fee unit")) or quote, account, earliest)
+    p.warnings.append("OKX: times are read as UTC. Export with the UTC time zone for exact dates.")
+    return p
+
+
+def parse_bybit(df: pd.DataFrame, account: str) -> Parsed:
+    p = Parsed(source="Bybit")
+    recs = df.to_dict("records")
+    tk = next((k for k in df.columns if re.match(r"(timestamp|filled time|time)", k, re.I)), None)
+    times = [parse_loose(r.get(tk, ""), header_offset(tk)) for r in recs]
+    earliest = _earliest(times)
+    for r, t in zip(recs, times):
+        g = lambda n: r.get(col(df, n), "") if col(df, n) else ""
+        base, quote = split_pair(g("Spot Pairs") or g("Symbol"))
+        side = str(g("Direction") or g("Side")).strip().lower()
+        q, v = abs(money(g("Filled Quantity") or g("Filled Qty"))), abs(money(g("Filled Value")))
+        fk, fck = _key(r, "fees|trading fee|exec fee|fee"), _key(r, "feecoin|fee coin|fee token|fee currency")
+        if pd.isna(t) or side not in ("buy", "sell"):
+            p.skip("row without date or side")
+            continue
+        trade_events(p, t, side, base, q, quote, q * money(g("Filled Price")) if np.isnan(v) else v,
+                     money(r.get(fk, "")) if fk else 0.0, r.get(fck, "") if fck else quote, account, earliest)
+    return p
+
+
+def frame_like(rows: list[list[str]], must: list[str]) -> pd.DataFrame | None:
+    """Like frame_from, with regex patterns for headers (some carry a time zone)."""
+    for i, r in enumerate(rows[:40]):
+        cols = [c.strip().lower() for c in r]
+        if all(any(re.fullmatch(m, c) for c in cols) for m in must):
+            hdr = [c.strip() for c in r]
+            body = [x + [""] * (len(hdr) - len(x)) for x in rows[i + 1:] if any(c.strip() for c in x)]
+            return pd.DataFrame([x[:len(hdr)] for x in body], columns=hdr)
+    return None
+
+
 def parse_file(name: str, data: bytes) -> Parsed:
     rows = read_any(data)
     if (w := find_wallet(rows)) is not None:
@@ -890,6 +1145,16 @@ def parse_file(name: str, data: bytes) -> Parsed:
         return parse_gemini(df, "Gemini")
     if (df := frame_from(rows, {"transaction type", "asset type", "asset amount"})) is not None:
         return parse_cashapp(df, "Cash App")
+    if (df := frame_from(rows, {"origin currency", "destination currency", "destination amount"})) is not None:
+        return parse_uphold(df, "Uphold")
+    if (df := frame_from(rows, {"type", "datetime", "account", "amount", "value"})) is not None:
+        return parse_bitstamp(df, "Bitstamp")
+    if (df := frame_like(rows, ["symbol", "side", "filled amount", "filled volume"])) is not None:
+        return parse_kucoin(df, "KuCoin")
+    if (df := frame_like(rows, ["order id", "trade type", "symbol|instrument", "action|type", "trading unit|unit"])) is not None:
+        return parse_okx(df, "OKX")
+    if (df := frame_like(rows, ["spot pairs|symbol", "direction|side", "filled value", "filled quantity|filled qty"])) is not None:
+        return parse_bybit(df, "Bybit")
     if (df := frame_from(rows, {"date", "type", "asset", "quantity"})) is not None and len(df) and re.fullmatch(
             r"buy|sell|income|reward|staking|interest|airdrop|mining|send|receive|deposit|withdrawal|purchase|sale|spend|"
             r"transfer in|transfer out|in|out|swap|trade|convert|exchange|margin|margin_pnl|perp|perpetual|futures|future|futures_pnl", str(df[col(df, "type")].iloc[0]).strip(), re.I):
@@ -898,7 +1163,8 @@ def parse_file(name: str, data: bytes) -> Parsed:
         return parse_generic(rows, g, guess_account(name))
     p = Parsed(source="Unknown")
     p.warnings.append(f"{name}: couldn't recognize this file. Use the transaction-history export from Coinbase, "
-                      "Kraken (Ledgers), Binance, Gemini, Crypto.com or Cash App, or our template.")
+                      "Kraken (Ledgers), Binance, Gemini, Crypto.com, Cash App, Uphold, Bitstamp, KuCoin, OKX or Bybit, "
+                      "a wallet export from Etherscan, or our template.")
     return p
 
 
@@ -1069,7 +1335,7 @@ BOX_TEXT = {
     "C": "Short-term transactions not reported to you on Form 1099-B",
     "F": "Long-term transactions not reported to you on Form 1099-B"}
 SCHED_D_LINE = {"G": "1b", "H": "2", "I": "3", "J": "8b", "K": "9", "L": "10", "C": "3", "F": "10"}
-US_BROKERS = {"Coinbase", "Kraken", "Binance.US", "Gemini", "Crypto.com", "Cash App", "Robinhood", "PayPal"}
+US_BROKERS = {"Coinbase", "Kraken", "Binance.US", "Gemini", "Crypto.com", "Cash App", "Robinhood", "PayPal", "Uphold", "Bitstamp"}
 DA_CHOICES = {"auto": "Yes: sort each sale by covered / noncovered (recommended)",
               "notreported": "Yes, and basis was NOT reported to the IRS",
               "reported": "Yes, and basis WAS reported to the IRS",
@@ -1521,6 +1787,11 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                 "- **Gemini:** **Transaction History** → download the **.xlsx**, open it and **Save As → CSV**.\n"
                 "- **Crypto.com App:** **Accounts** → history icon → **Export** → **Crypto Wallet** (CSV).\n"
                 "- **Cash App:** on the web at cash.app → **Statements** → **Export CSV**.\n"
+                "- **Uphold:** **Activity** → download icon → **Transaction history** (CSV).\n"
+                "- **Bitstamp:** **Transactions** → **Export** → All (CSV).\n"
+                "- **KuCoin:** **Orders → Spot Trade History → Export** → Spot Orders → **Filled Orders** (CSV).\n"
+                "- **OKX:** **Assets → Order center → Trading history → Download** (CSV), UTC time zone.\n"
+                "- **Bybit:** **Orders → Spot Order → Trade History → Export** (CSV).\n"
                 "- **Robinhood, PayPal and others:** export the crypto transaction history as CSV; we match the "
                 "columns automatically (check a few rows).\n"
                 "- **MetaMask and other Ethereum-type wallets (DeFi swaps, NFTs):** open your address on Etherscan (or "

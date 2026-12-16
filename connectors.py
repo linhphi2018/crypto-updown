@@ -397,8 +397,17 @@ def btc_tx_events(address: str, txs: list[dict], account: str) -> list[Event]:
         got = sum(o["value"] for o in t.get("vout", []) if o.get("scriptpubkey_address") == address)
         net = (got - sent) / 1e8
         when = pd.Timestamp(int(t["status"]["block_time"]), unit="s", tz="UTC")
-        if abs(net) > 1e-9:
-            evs.append(Event(when, "in" if net > 0 else "out", "BTC", abs(net), account=account))
+        if net > 1e-9:
+            evs.append(Event(when, "in", "BTC", net, account=account))
+        elif net < -1e-9:
+            # we paid the network fee only if every input was ours; the fee is a small sale of BTC
+            all_mine = all((i.get("prevout") or {}).get("scriptpubkey_address") == address for i in t.get("vin", []))
+            fee = (t.get("fee") or 0) / 1e8 if all_mine else 0.0
+            if -net - fee > 1e-9:
+                evs.append(Event(when, "out", "BTC", -net - fee, account=account))
+            if fee > 0:
+                evs.append(Event(when, "sell", "BTC", fee, tx.usd_value("BTC", fee, when, when - pd.Timedelta(days=30)),
+                                 account, "network fee", order=1))
     return evs
 
 
