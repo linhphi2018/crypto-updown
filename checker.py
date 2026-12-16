@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import sys
+import re
 import math
 
 import numpy as np
@@ -66,6 +67,12 @@ TAX_PLANS = {   # yearly crypto tax report plans (separate Stripe prices), small
     "tax_max_plus":    {"name": "Max+",    "price": "$1,899/year", "limit": 50000,  "cents": 189900},
 }
 TAX_RANK = ["free"] + list(TAX_PLANS)
+# one-time price for each earlier tax year (a plan covers the year being filed); bigger plans get 10-15% off
+PAST_CENTS = {"tax_lite": 3900, "tax_lite_plus": 8900, "tax_active": 16900, "tax_active_plus": 22900,
+              "tax_max": 42900, "tax_max_plus": 161900}
+for _p, _c in PAST_CENTS.items():
+    TAX_PLANS[_p]["past_cents"] = _c
+    TAX_PLANS[_p]["past_price"] = f"${_c // 100:,}"
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -131,6 +138,45 @@ def tax_plan(email: str) -> str:
         if plan and TAX_RANK.index(plan) > TAX_RANK.index(best):
             best = plan
     return best
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def past_year_purchases(email: str) -> dict:
+    """Earlier tax years bought one at a time: {year: plan}. Each purchase is a paid one-time Stripe Checkout whose
+    "Tax year" field holds the year; fully refunded payments don't count."""
+    cfg = _secret("stripe")
+    if not cfg or not email:
+        return {}
+    import stripe
+    stripe.api_key = cfg["api_key"]
+    by_id = {v: p for p in TAX_PLANS if (v := cfg.get(f"past_{p}_price_id", ""))}
+    by_cents = {v: p for p, v in PAST_CENTS.items()}
+    out: dict = {}
+    sessions = stripe.checkout.Session.list(customer_details={"email": email}, status="complete", limit=100,
+                                            expand=["data.line_items", "data.payment_intent.latest_charge"])
+    for s in sessions.auto_paging_iter():
+        if s.get("mode") != "payment" or s.get("payment_status") != "paid":
+            continue
+        pi = s.get("payment_intent")
+        ch = (pi.get("latest_charge") or {}) if hasattr(pi, "get") else {}
+        ch = ch if hasattr(ch, "get") else {}
+        if ch.get("refunded"):
+            continue
+        year = None
+        for f in s.get("custom_fields") or []:
+            if "year" in (f.get("key", "") + str((f.get("label") or {}).get("custom", ""))).lower():
+                val = (f.get("dropdown") or {}).get("value") or (f.get("numeric") or {}).get("value") or (f.get("text") or {}).get("value") or ""
+                m = re.search(r"(19|20)\d\d", str(val))
+                year = int(m.group(0)) if m else None
+        if not year:
+            continue
+        plan = None
+        for li in ((s.get("line_items") or {}).get("data") or []):
+            plan = plan or by_id.get((li.get("price") or {}).get("id", ""))
+        plan = plan or by_cents.get(s.get("amount_total") or 0) or by_cents.get(s.get("amount_subtotal") or 0)
+        if plan and TAX_RANK.index(plan) > TAX_RANK.index(out.get(year, "free")):
+            out[year] = plan
+    return out
 
 
 def access_panel() -> str:
@@ -401,10 +447,17 @@ if tool == "🧾 Tax report":
     except Exception as e:   # Stripe outage etc.: never crash, fall back to free
         print(f"[stripe] tax plan check failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
         _tplan = "free"
+    try:
+        _past = past_year_purchases(_email) if paywall_enabled() else {}
+    except Exception as e:
+        print(f"[stripe] past-year check failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        _past = {}
     _cfg = _secret("stripe") or {}
     taxes.render(plan=_tplan, plans=TAX_PLANS, logged_in=bool(_email) or not paywall_enabled(),
                  links={p: _cfg.get(f"{p}_link", "") for p in TAX_PLANS}, email=_email,
-                 login=st.login if paywall_enabled() else None)
+                 login=st.login if paywall_enabled() else None,
+                 past=_past, past_links={p: _cfg.get(f"past_{p}_link", "") for p in TAX_PLANS},
+                 all_years=_is_free_pro(_email))
     st.stop()
 if tool != research.TOOLS[0]:
     research.render(tool, get_prices, fear_greed)

@@ -1896,6 +1896,38 @@ def _wallet_tab(sources: dict) -> None:
         _run_import(label, sources, lambda prog: fn(addr, prog))
 
 
+def _past_year_panel(plan, plans, n_tx, year, over, logged_in, links, email, login) -> None:
+    """Earlier tax years: a one-time purchase per year, sized by that year's transactions."""
+    if over:
+        st.warning(f"Your {year} history has **{n_tx:,} transactions**, more than the {plans[plan]['name']} purchase for "
+                   f"{year} covers ({plans[plan]['limit']:,}).")
+    st.info(f"🔒 **{year} is an earlier tax year.** Yearly plans cover the year you're filing now; each earlier year "
+            f"is a one-time purchase (no renewal), useful for amending with Form 1040-X. When you pay, pick **{year}** in "
+            f"the **Tax year** box.")
+    fit = next((p for p, v in plans.items() if v["limit"] is None or n_tx <= v["limit"]), None)
+    items = list(plans.items())
+    for i in range(0, len(items), 3):
+        for col, (p, v) in zip(st.columns(3), items[i:i + 3]):
+            with col.container(border=True):
+                st.markdown(f"**{v['name']} · {year}**" + (" ⭐ fits you" if p == fit else ""))
+                st.markdown(f"### {v.get('past_price', v['price'].split('/')[0])}")
+                save = "" if v.get("past_cents", 0) >= int(v.get("cents", 0)) else \
+                    f" · {round(100 - 100 * v['past_cents'] / v['cents'])}% off"
+                st.caption(f"one time · up to {v['limit']:,} transactions{save}")
+                ok = n_tx <= v["limit"]
+                if plan != "free" and p == plan:
+                    st.caption(f"Your {year} purchase")
+                elif logged_in and links.get(p):
+                    st.link_button("Buy " + str(year) if ok else "Too small for your file", attribution.pay_link(links[p], email),
+                                   type="primary" if p == fit else "secondary", use_container_width=True, disabled=not ok)
+                elif not logged_in and login:
+                    st.button("Sign in to buy", key=f"buyp_{p}", on_click=login, use_container_width=True,
+                              type="primary" if p == fit else "secondary")
+                else:
+                    st.caption("Coming soon: email support@getgaingauge.com")
+    st.caption(f"Already paid for {year}? Refresh in a minute. Pay with the same email you sign in with.")
+
+
 def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login) -> None:
     if over:
         st.warning(f"Your {year} history has **{n_tx:,} transactions**, more than your {plans[plan]['name']} plan covers "
@@ -1929,8 +1961,15 @@ def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login
 
 
 
+def covered_years(today=None) -> set:
+    """Tax years a yearly plan covers: the current year, plus last year until the October 15 extension deadline."""
+    today = today or datetime.now().date()
+    return {today.year} | ({today.year - 1} if (today.month, today.day) <= (10, 15) else set())
+
+
 def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True,
-           links: dict | None = None, email: str = "", login=None) -> None:
+           links: dict | None = None, email: str = "", login=None, past: dict | None = None,
+           past_links: dict | None = None, all_years: bool = False) -> None:
     st.title("🧾 Crypto tax report")
     st.write("Connect your exchanges or upload their history and get **profit or loss on every sale**, "
              "short-term vs long-term, plus staking and reward income, ready for your accountant or tax software.")
@@ -2052,6 +2091,10 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
     # ---- plan and transaction limit (transactions = buys, sales, rewards and transfers dated in the tax year)
     plans = plans or {}
     n_tx = sum(1 for e in events if year and e.time.year == year)
+    # a yearly plan covers the year being filed; each earlier year is bought separately (one-time)
+    past_year = bool(year) and not all_years and year not in covered_years()
+    if past_year:
+        plan = (past or {}).get(year, "free")
     limit = (plans.get(plan) or {}).get("limit") if plan != "free" else 0
     paid = plan != "free"
     over = paid and limit is not None and n_tx > limit
@@ -2211,7 +2254,10 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                     "Schedule D table above, with the description \"See attached statement\", and attach the PDF.\n\n"
                     "Always compare the totals in your tax software with this report before you file.")
     else:
-        _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links or {}, email, login)
+        if past_year:
+            _past_year_panel(plan, plans, n_tx, year, over, logged_in, past_links or {}, email, login)
+        else:
+            _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links or {}, email, login)
 
     st.divider()
     st.caption("How it works: every buy and reward creates a 'lot' with its cost; each sale uses up lots by the "
