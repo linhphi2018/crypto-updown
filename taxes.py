@@ -55,6 +55,7 @@ class Parsed:
     source: str = ""
     legs: list | None = None          # wallet exports: raw coin movements, joined across files by wallet_events()
     addr_count: dict = field(default_factory=dict)
+    flags: dict = field(default_factory=dict)
 
     def skip(self, what: str):
         self.skipped[what] = self.skipped.get(what, 0) + 1
@@ -700,6 +701,29 @@ def parse_generic(rows: list[list[str]], g: dict, account: str) -> Parsed:
 # Each row becomes a leg (coin in or out). wallet_events() joins legs from all files by transaction hash:
 # something out + something in = a swap (or an NFT buy/sale); only in or only out = a transfer.
 WRAPPED = {"WETH": "ETH", "WBNB": "BNB", "WPOL": "POL", "WMATIC": "POL", "WAVAX": "AVAX"}
+# Lending receipts that stay 1:1 with the coin lent (Aave aTokens, Spark spTokens, Compound III cTokens):
+# lending them is not a sale, and the extra received back is interest income.
+LEND_U = {"USDC", "USDT", "DAI", "WETH", "ETH", "WBTC", "CBBTC", "LINK", "USDE", "GHO", "PYUSD", "USDS", "WSTETH",
+          "CBETH", "RETH", "WEETH", "FRAX", "LUSD", "EURC", "AAVE", "UNI", "POL", "WPOL", "MATIC", "WMATIC", "AVAX", "WAVAX", "BNB", "WBNB",
+          "ARB", "OP", "USDBC", "USDC.E", "SOL"}
+
+
+def lend_receipt(sym: str):
+    if re.match(r"^(variable|stable)Debt", sym, re.I):
+        return "debt"
+    m = re.match(r"^(?:a(?:Eth|Pol|Arb|Opt|Bas|Ava|Bnb|Sca|Lin|Gno|Zks|Met|Son|Cel)|a|sp)([A-Za-z0-9.]+)$", sym) or \
+        re.match(r"^c([A-Za-z0-9.]+)v3$", sym)
+    if not m:
+        return None
+    u = m.group(1).upper()
+    if u not in LEND_U and u.endswith("N") and u[:-1] in LEND_U:     # aArbUSDCn
+        u = u[:-1]
+    return norm_asset(WRAPPED.get(u, u)) if u in LEND_U else None
+
+
+def is_lp(sym: str) -> bool:
+    """Liquidity pool tokens (Uniswap V2, SushiSwap, PancakeSwap, Balancer, Aerodrome/Velodrome)."""
+    return bool(re.search(r"^(UNI-V2|SLP|CAKE-LP|BPT)$|-LP$|^[vs]AMM(V2)?-|^BPT-", sym, re.I))
 
 
 def find_wallet(rows: list[list[str]]) -> dict | None:
@@ -771,12 +795,32 @@ def parse_wallet(rows: list[list[str]], w: dict, name: str) -> Parsed:
             q = abs(money(cell(r, w["iQty"]))) if w["iQty"] >= 0 and cell(r, w["iQty"]) else 1.0
             leg(f"NFT:{label.upper()}#{cell(r, w['iTokId'])}", q or 1.0, nft=True)
             continue
-        a, q = norm_asset(WRAPPED.get(sym.upper(), sym)), abs(money(cell(r, w["iQty"])))
+        rec = lend_receipt(sym)
+        if rec == "debt":
+            p.skip("loan (debt token) row")
+            p.flags["debt"] = True
+            continue
+        lp = not rec and is_lp(sym)
+        con = cell(r, w["iCon"]).lower() if w["iCon"] >= 0 else ""
+        a = rec or (f"LP:{sym.upper()}" + (f"-{con[2:6]}" if con else "") if lp else norm_asset(WRAPPED.get(sym.upper(), sym)))
+        q = abs(money(cell(r, w["iQty"])))
         usd = abs(money(cell(r, w["iUsd"]))) if w["iUsd"] >= 0 else np.nan
         if not a or np.isnan(q) or not q:
             p.skip("token row without symbol or amount")
             continue
+        if rec:
+            p.flags["lend"] = True
+            p.legs.append({"h": h, "t": t, "from": frm, "to": to, "asset": a, "qty": q, "usd": usd, "nft": False, "lend": True})
+            continue
+        if lp:
+            p.flags["lp"] = True
         leg(a, q, usd)
+    if p.flags.get("lp"):
+        p.warnings.append("Liquidity pool deposits and withdrawals are counted as trades: adding coins to a pool sells them for the pool token at that day's value, and removing them sells the pool token. The IRS hasn't given rules for pools; ask your tax pro if you'd rather treat them differently.")
+    if p.flags.get("lend"):
+        p.warnings.append("Lending (Aave, Spark, Compound III): lending a coin isn't a sale, and the extra coins you get back are counted as interest income when you withdraw. Interest still lent at year end isn't counted until you take it out.")
+    if p.flags.get("debt"):
+        p.warnings.append("Borrowing isn't supported yet: loan rows were skipped. Coins you borrowed show as coming in without a cost; add them with the template if you sold them.")
     return p
 
 
@@ -875,9 +919,22 @@ def wallet_events(parsed: list[Parsed]) -> list[Event]:
     if not groups:
         return []
     earliest = min(l["t"] for g in groups.values() for l in g)
-    out = []
-    for g in groups.values():
+    out, lent = [], {}
+    for g in sorted(groups.values(), key=lambda g: g[0]["t"]):
         t, acct = g[0]["t"], g[0]["account"]
+        # lending: track how much is lent per coin; taking out more than was lent is interest
+        for l in g:
+            if l.get("lend") and l["qty"]:
+                k = acct + "|" + l["asset"]
+                bal = lent.get(k, 0.0)
+                if l["qty"] > 0:
+                    lent[k] = bal + l["qty"]
+                else:
+                    extra = -l["qty"] - bal
+                    lent[k] = max(0.0, bal + l["qty"])
+                    if extra > EPS:
+                        v = extra if l["asset"] in CASH else usd_value(l["asset"], extra, t, earliest)
+                        out.append(Event(t, "income", l["asset"], extra, v, acct, "lending interest"))
         for l in g:
             if l.get("fee", 0) > 0:          # gas paid in the native coin: a small sale
                 v = l["fee_usd"] if not np.isnan(l["fee_usd"]) else usd_value(l["asset"], l["fee"], t, earliest)
@@ -893,6 +950,34 @@ def wallet_events(parsed: list[Parsed]) -> list[Event]:
                     n["usd"] += np.sign(l["qty"]) * l["usd"]
         ins = [(a, n) for a, n in net.items() if n["qty"] > EPS]
         outs = [(a, n) for a, n in net.items() if n["qty"] < -EPS]
+        is_nft_g = any(n["nft"] for n in net.values())
+        if ins and outs and not is_nft_g and (len(ins) > 1 or len(outs) > 1):
+            # several coins on one side (pools, multi-coin swaps): each coin at its own value; a coin that can't be
+            # priced (pool token) takes the value of everything on the other side
+            def own(a, n):
+                if a in CASH:
+                    return abs(n["qty"])
+                if n["has_usd"]:
+                    return abs(n["usd"])
+                if re.match(r"^(LP|SPL|NFT):", a):
+                    return np.nan
+                return usd_value(a, abs(n["qty"]), t, earliest)
+
+            def all_of(side):
+                vals = [own(a, n) for a, n in side]
+                return np.nan if any(np.isnan(v) for v in vals) else sum(vals)
+            note = lp_note(ins, outs)
+            for a, n in outs:
+                if a not in CASH:
+                    v = own(a, n)
+                    out.append(Event(t, "sell", a, -n["qty"], v if not np.isnan(v) else all_of(ins), acct,
+                                     note or "swap to " + ", ".join(x for x, _ in ins)))
+            for a, n in ins:
+                if a not in CASH:
+                    v = own(a, n)
+                    out.append(Event(t, "buy", a, n["qty"], v if not np.isnan(v) else all_of(outs), acct,
+                                     note or "swap from " + ", ".join(x for x, _ in outs), order=-1))
+            continue
         if ins and outs:
             def usd_of(side):
                 if all(n["has_usd"] or a in CASH for a, n in side):
@@ -908,16 +993,24 @@ def wallet_events(parsed: list[Parsed]) -> list[Event]:
             is_nft = any(n["nft"] for n in net.values())
             for a, n in outs:
                 if a not in CASH:
-                    note = ("NFT sale" if n["nft"] else "paid for NFT") if is_nft else "swap to " + ", ".join(x for x, _ in ins)
+                    note = ("NFT sale" if n["nft"] else "paid for NFT") if is_nft else lp_note(ins, outs) or "swap to " + ", ".join(x for x, _ in ins)
                     out.append(Event(t, "sell", a, -n["qty"], total / len(outs), acct, note))
             for a, n in ins:
                 if a not in CASH:
-                    note = ("NFT bought" if n["nft"] else "NFT sale proceeds") if is_nft else "swap from " + ", ".join(x for x, _ in outs)
+                    note = ("NFT bought" if n["nft"] else "NFT sale proceeds") if is_nft else lp_note(ins, outs) or "swap from " + ", ".join(x for x, _ in outs)
                     out.append(Event(t, "buy", a, n["qty"], total / len(ins), acct, note, order=-1))
         else:
             out += [Event(t, "in", a, n["qty"], account=acct) for a, n in ins if a not in CASH]
             out += [Event(t, "out", a, -n["qty"], account=acct) for a, n in outs if a not in CASH]
     return out
+
+
+def lp_note(ins, outs) -> str:
+    if any(a.startswith("LP:") for a, _ in ins):
+        return "added to liquidity pool"
+    if any(a.startswith("LP:") for a, _ in outs):
+        return "removed from liquidity pool"
+    return ""
 
 
 def all_events(parsed: list[Parsed]) -> list[Event]:
@@ -1364,7 +1457,7 @@ def compute(events: list[Event], method: str = "FIFO", per_account: bool = True)
     return pd.DataFrame(rows), pd.DataFrame(income), pd.DataFrame(hold), notes
 
 
-SAMPLES = ["wallet-transactions.csv", "wallet-token-transfers.csv", "wallet-nft-transfers.csv",
+SAMPLES = ["wallet-transactions.csv", "wallet-token-transfers.csv", "wallet-nft-transfers.csv", "wallet-pool-lending.csv",
            "kraken-margin-ledgers.csv", "template-swaps-nft-futures.csv"]
 
 
@@ -1865,9 +1958,12 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                 "- **Bybit:** **Orders → Spot Order → Trade History → Export** (CSV).\n"
                 "- **Robinhood, PayPal and others:** export the crypto transaction history as CSV; we match the "
                 "columns automatically (check a few rows).\n"
-                "- **MetaMask and other Ethereum-type wallets (DeFi swaps, NFTs):** open your address on Etherscan (or "
-                "Basescan, Arbiscan, Polygonscan) and use **Download CSV Export** on each tab: Transactions, Internal "
-                "Transactions, Token Transfers and NFT Transfers. Add them all; we join a swap across files by transaction.\n"
+                "- **MetaMask and other Ethereum-type wallets (DeFi swaps, NFTs, pools, lending):** open your address on "
+                "Etherscan or the network's own explorer (Basescan, Arbiscan, Optimistic Etherscan, Polygonscan, BscScan for "
+                "BNB Chain, Snowscan for Avalanche, Lineascan, Scrollscan) and use **Download CSV Export** on each tab: "
+                "Transactions, Internal Transactions, Token Transfers and NFT Transfers. Add them all; we join a swap across "
+                "files by transaction. Pool deposits and withdrawals count as trades; Aave, Spark and Compound III interest "
+                "counts as income when withdrawn.\n"
                 "- **Margin and futures:** Kraken margin results come with the Ledgers file. For other exchanges, add one "
                 "template row per closed position with type `margin`, `perpetual` or `futures` (regulated US futures, "
                 "Form 6781) and the profit or loss in total_usd.\n"
@@ -1878,7 +1974,7 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         files = st.file_uploader("Transaction history CSV files (you can pick several)", type=["csv"],
                                  accept_multiple_files=True, key="tax_files")
         example = st.checkbox("No files handy? Use an example", key="tax_example")
-        example2 = st.checkbox("Use a DeFi & NFT example (sample wallet, Kraken margin, futures)", key="tax_example2")
+        example2 = st.checkbox("Use a DeFi & NFT example (sample wallets with a pool and lending, Kraken margin, futures)", key="tax_example2")
     with t_cb:
         _coinbase_tab()
     with t_kr:
