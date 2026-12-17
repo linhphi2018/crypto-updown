@@ -208,6 +208,8 @@ def past_year_purchases(email: str) -> dict:
 
 def access_panel() -> str:
     """Shows login/upgrade UI in the sidebar. Returns the user's plan."""
+    if str(st.query_params.get("tool", "")).lower() == "tax" or str(st.query_params.get("state", "")).startswith("cb."):
+        return _tax_sidebar()
     with st.sidebar:
         st.markdown("### 🧪 Strategy Checker")
         if not paywall_enabled():
@@ -247,6 +249,24 @@ def access_panel() -> str:
         if plan != "pro":
             st.caption("Already paid? Refresh in a minute.")
         return plan
+
+
+def _tax_sidebar() -> str:
+    """GainGauge tax page: only sign-in and GainGauge pricing in the sidebar, never the backtester's plans."""
+    with st.sidebar:
+        st.markdown("### 📄 GainGauge tax forms")
+        st.caption("Form 8949 PDF and TurboTax / H&R Block import files. Plans from $39 per tax year, "
+                   "shown on this page next to your results.")
+        st.caption("🔒 Your files are processed in memory to build the PDF and are not saved.")
+        if not paywall_enabled():
+            return "free"
+        if not st.user.get("is_logged_in", False):
+            login_buttons("side_tax", "Sign in with Google")
+            return "free"
+        st.caption(f"Signed in as {st.user.get('email', '')}")
+        st.button("Log out", on_click=st.logout, key="tax_logout")
+        st.markdown("[← Back to getgaingauge.com](https://getgaingauge.com)")
+        return "free"
 
 
 def signup_screen(plan: str) -> None:
@@ -450,8 +470,11 @@ def example_signals(product="BTC-USD") -> pd.DataFrame:
 
 
 # ============================================================================ UI
+_TAX_ONLY = (str(st.query_params.get("tool", "")).lower() == "tax"
+             or str(st.query_params.get("state", "")).startswith("cb."))   # GainGauge checkout: no trading tools
 plan = access_panel()
-helpbot.sidebar()
+if not _TAX_ONLY:
+    helpbot.sidebar()
 signup_screen(plan)
 P = PLANS[plan]
 pro = plan == "pro"
@@ -465,8 +488,11 @@ def fear_greed():
 _linked = research.TOOL_SLUGS.get(str(st.query_params.get("tool", "")).lower(), research.TOOLS[0])
 if str(st.query_params.get("state", "")).startswith("cb."):   # coming back from "Connect with Coinbase"
     _linked = "🧾 Tax report"
-tool = st.segmented_control("Tools", research.TOOLS, default=_linked, label_visibility="collapsed",
-                            key="tool") or research.TOOLS[0]
+if _TAX_ONLY:
+    tool = "🧾 Tax report"
+else:
+    tool = st.segmented_control("Tools", research.TOOLS, default=_linked, label_visibility="collapsed",
+                                key="tool") or research.TOOLS[0]
 if tool == "🧾 Tax report":
     _email = st.user.get("email", "") if paywall_enabled() and st.user.get("is_logged_in", False) else ""
     try:

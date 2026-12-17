@@ -2006,9 +2006,12 @@ def covered_years(today=None) -> set:
 def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True,
            links: dict | None = None, email: str = "", login=None, login_email=None, past: dict | None = None,
            past_links: dict | None = None, all_years: bool = False) -> None:
-    st.title("🧾 Crypto tax report")
+    st.title("🧾 GainGauge crypto tax report")
     st.write("Connect your exchanges or upload their history and get **profit or loss on every sale**, "
              "short-term vs long-term, plus staking and reward income, ready for your accountant or tax software.")
+    st.info("🔒 **How your files are handled here:** this is GainGauge's report app, which builds your Form 8949 PDF. "
+            "Add the same files you used on getgaingauge.com. They're processed in memory to make your report "
+            "and are **not saved**; close the page and they're gone. Exchange connections are read-only.")
     sources: dict = st.session_state.setdefault("tax_sources", {})
     _coinbase_return(sources)
 
