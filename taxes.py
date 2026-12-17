@@ -1896,6 +1896,19 @@ def _wallet_tab(sources: dict) -> None:
         _run_import(label, sources, lambda prog: fn(addr, prog))
 
 
+def _signin_options(logged_in, login, login_email) -> None:
+    """Before buying: sign in with Google, or with any email by one-time code when that is set up."""
+    if logged_in or not login:
+        return
+    if login_email:
+        st.markdown("**Sign in to buy** with Google, or with any email (Yahoo, Outlook, iCloud...). Use the email you'll pay with.")
+        st.button("✉️ Continue with email", key="tax_login_email", on_click=login_email)
+    else:
+        st.caption("Sign in with Google to buy, using the email you'll pay with. No Gmail? Create a free Google account "
+                   "with your current email (Yahoo, Outlook, iCloud...) at "
+                   "[accounts.google.com/signup](https://accounts.google.com/signup) and choose \"Use my current email address instead\".")
+
+
 def _past_year_panel(plan, plans, n_tx, year, over, logged_in, links, email, login) -> None:
     """Earlier tax years: a one-time purchase per year, sized by that year's transactions."""
     if over:
@@ -1922,7 +1935,7 @@ def _past_year_panel(plan, plans, n_tx, year, over, logged_in, links, email, log
                     st.link_button("Buy " + str(year) if ok else "Too small for your file", buy_link(links[p], email),
                                    type="primary" if p == fit else "secondary", use_container_width=True, disabled=not ok)
                 elif not logged_in and login:
-                    st.button("Sign in to buy", key=f"buyp_{p}", on_click=login, use_container_width=True,
+                    st.button("Sign in with Google", key=f"buyp_{p}", on_click=login, use_container_width=True,
                               type="primary" if p == fit else "secondary")
                 else:
                     st.caption("Coming soon: email support@getgaingauge.com")
@@ -1952,7 +1965,7 @@ def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login
                     st.link_button("Choose" if ok else "Too small for your file", buy_link(links[p], email),
                                    type="primary" if p == fit else "secondary", use_container_width=True, disabled=not ok)
                 elif not logged_in and login:
-                    st.button("Sign in to buy", key=f"buy_{p}", on_click=login, use_container_width=True,
+                    st.button("Sign in with Google", key=f"buy_{p}", on_click=login, use_container_width=True,
                               type="primary" if p == fit else "secondary")
                 else:
                     st.caption("Coming soon")
@@ -1991,7 +2004,7 @@ def covered_years(today=None) -> set:
 
 
 def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True,
-           links: dict | None = None, email: str = "", login=None, past: dict | None = None,
+           links: dict | None = None, email: str = "", login=None, login_email=None, past: dict | None = None,
            past_links: dict | None = None, all_years: bool = False) -> None:
     st.title("🧾 Crypto tax report")
     st.write("Connect your exchanges or upload their history and get **profit or loss on every sale**, "
@@ -2278,8 +2291,10 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                     "Always compare the totals in your tax software with this report before you file.")
     else:
         if past_year:
+            _signin_options(logged_in, login, login_email)
             _past_year_panel(plan, plans, n_tx, year, over, logged_in, past_links or {}, email, login)
         else:
+            _signin_options(logged_in, login, login_email)
             _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links or {}, email, login)
 
     st.divider()

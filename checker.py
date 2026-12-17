@@ -51,6 +51,33 @@ def _secret(section):
         return None
 
 
+def email_login_ready() -> bool:
+    """Sign-in by one-time email code (any email: Yahoo, Outlook, iCloud...) when [auth.email] is in Secrets."""
+    a = _secret("auth")
+    try:
+        return a is not None and "email" in a and bool(a["email"].get("client_id"))
+    except Exception:
+        return False
+
+
+def login_email() -> None:
+    st.login("email")
+
+
+NO_GMAIL_HINT = ("No Gmail? You can create a free Google account with your current email (Yahoo, Outlook, iCloud...) "
+                 "at [accounts.google.com/signup](https://accounts.google.com/signup) and choose "
+                 "\"Use my current email address instead\".")
+
+
+def login_buttons(key: str, google_label: str = "Continue with Google") -> None:
+    st.button(google_label, on_click=st.login, type="primary", key=f"{key}_g", use_container_width=True)
+    if email_login_ready():
+        st.button("✉️ Continue with email (Yahoo, Outlook, iCloud, any email)", on_click=login_email,
+                  key=f"{key}_e", use_container_width=True)
+    else:
+        st.caption(NO_GMAIL_HINT)
+
+
 def paywall_enabled() -> bool:
     return _secret("auth") is not None and _secret("stripe") is not None
 
@@ -193,7 +220,7 @@ def access_panel() -> str:
             st.write(f"**Starter ({PLANS['starter']['price']}):** last 1 year + trade list.")
             st.write(f"**Plus ({PLANS['plus']['price']}):** full history + trade list + CSV export.")
             st.write(f"**Pro ({PLANS['pro']['price']}):** everything, including the luck test.")
-            st.button("Sign up / Log in with Google", on_click=st.login, type="primary")
+            login_buttons("side", "Sign up / Log in with Google")
             return "free"
         email = user.get("email", "")
         st.caption(f"Signed in as {email}")
@@ -235,8 +262,8 @@ def signup_screen(plan: str) -> None:
             with c.container(border=True):
                 st.markdown(f"**{PLANS[p_]['name']}**" + (" ⭐" if p_ == want else ""))
                 st.caption(PLANS[p_].get("price", "$0"))
-        st.button("Sign up with Google", on_click=st.login, type="primary", key="signup_login", use_container_width=True)
-        st.caption("Already have an account? The same button logs you in. "
+        login_buttons("signup_login", "Sign up with Google")
+        st.caption("Already have an account? The same buttons log you in. "
                    "After signing in, pick a paid plan in the sidebar whenever you want.")
         st.divider()
         st.caption("Or skip it and use the free check below without an account.")
@@ -456,6 +483,7 @@ if tool == "🧾 Tax report":
     taxes.render(plan=_tplan, plans=TAX_PLANS, logged_in=bool(_email) or not paywall_enabled(),
                  links={p: _cfg.get(f"{p}_link", "") for p in TAX_PLANS}, email=_email,
                  login=st.login if paywall_enabled() else None,
+                 login_email=login_email if paywall_enabled() and email_login_ready() else None,
                  past=_past, past_links={p: _cfg.get(f"past_{p}_link", "") for p in TAX_PLANS},
                  all_years=_is_free_pro(_email))
     st.stop()
