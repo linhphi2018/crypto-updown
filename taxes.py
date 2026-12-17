@@ -1901,6 +1901,7 @@ def _past_year_panel(plan, plans, n_tx, year, over, logged_in, links, email, log
     if over:
         st.warning(f"Your {year} history has **{n_tx:,} transactions**, more than the {plans[plan]['name']} purchase for "
                    f"{year} covers ({plans[plan]['limit']:,}).")
+    _promo_banner()
     st.info(f"🔒 **{year} is an earlier tax year.** Yearly plans cover the year you're filing now; each earlier year "
             f"is a one-time purchase (no renewal), useful for amending with Form 1040-X. When you pay, pick **{year}** in "
             f"the **Tax year** box.")
@@ -1918,7 +1919,7 @@ def _past_year_panel(plan, plans, n_tx, year, over, logged_in, links, email, log
                 if plan != "free" and p == plan:
                     st.caption(f"Your {year} purchase")
                 elif logged_in and links.get(p):
-                    st.link_button("Buy " + str(year) if ok else "Too small for your file", attribution.pay_link(links[p], email),
+                    st.link_button("Buy " + str(year) if ok else "Too small for your file", buy_link(links[p], email),
                                    type="primary" if p == fit else "secondary", use_container_width=True, disabled=not ok)
                 elif not logged_in and login:
                     st.button("Sign in to buy", key=f"buyp_{p}", on_click=login, use_container_width=True,
@@ -1929,6 +1930,7 @@ def _past_year_panel(plan, plans, n_tx, year, over, logged_in, links, email, log
 
 
 def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login) -> None:
+    _promo_banner()
     if over:
         st.warning(f"Your {year} history has **{n_tx:,} transactions**, more than your {plans[plan]['name']} plan covers "
                    f"({plans[plan]['limit']:,}). Upgrade to download your forms.")
@@ -1947,7 +1949,7 @@ def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login
                 if plan != "free" and order.index(p) <= order.index(plan):
                     st.caption("Your current plan" if p == plan else "Included")
                 elif logged_in and links.get(p):
-                    st.link_button("Choose" if ok else "Too small for your file", attribution.pay_link(links[p], email),
+                    st.link_button("Choose" if ok else "Too small for your file", buy_link(links[p], email),
                                    type="primary" if p == fit else "secondary", use_container_width=True, disabled=not ok)
                 elif not logged_in and login:
                     st.button("Sign in to buy", key=f"buy_{p}", on_click=login, use_container_width=True,
@@ -1959,6 +1961,27 @@ def _upgrade_panel(plan, plans, n_tx, year, over, logged_in, links, email, login
     st.caption("Already paid? Refresh in a minute. Pay with the same email you sign in with.")
 
 
+
+
+# Holiday offer: 10% off every plan until Dec 31, 2026, 11:59 PM Pacific (Stripe promotion code, prefilled at checkout)
+PROMO_CODE, PROMO_END = "HOLIDAY10", datetime(2027, 1, 1, 8, 0)   # UTC
+
+
+def promo_code() -> str:
+    return PROMO_CODE if datetime.utcnow() < PROMO_END else ""
+
+
+def buy_link(link: str, email: str) -> str:
+    url = attribution.pay_link(link, email)
+    code = promo_code()
+    if url and code:
+        url += ("&" if "?" in url else "?") + "prefilled_promo_code=" + code
+    return url
+
+
+def _promo_banner() -> None:
+    if promo_code():
+        st.success(f"🎉 **Holiday offer: 10% off any plan through Dec 31** with code **{PROMO_CODE}**, already filled in at checkout.")
 
 
 def covered_years(today=None) -> set:
