@@ -1365,8 +1365,32 @@ def _take(lots: list[Lot], qty: float, method: str) -> tuple[list[tuple[Lot, flo
     return taken, max(left, 0.0)
 
 
+TIME_ZONES = [("America/New_York", "Eastern (New York)"), ("America/Chicago", "Central (Chicago)"),
+              ("America/Denver", "Mountain (Denver)"), ("America/Phoenix", "Arizona (Phoenix)"),
+              ("America/Los_Angeles", "Pacific (Los Angeles)"), ("America/Anchorage", "Alaska"),
+              ("Pacific/Honolulu", "Hawaii"), ("America/Puerto_Rico", "Puerto Rico"), ("UTC", "UTC (as in the files)")]
+
+
+def to_time_zone(events: list[Event], tz: str) -> list[Event]:
+    """Dates on the forms follow the taxpayer's own time zone: exchange files are mostly UTC, so a sale at 8 PM on
+    Dec 31 in California is Jan 1 in UTC and would land in the wrong tax year. Rows with a date but no time
+    (exactly midnight UTC, e.g. the template) keep the date as written."""
+    if not tz or tz == "UTC":
+        return events
+    for e in events:
+        t = e.time
+        if pd.isna(t):
+            continue
+        t = t.tz_localize("UTC") if t.tzinfo is None else t
+        u = t.tz_convert("UTC")
+        e.time = (u.tz_localize(None).tz_localize(tz) if (u.hour, u.minute, u.second, u.microsecond) == (0, 0, 0, 0)
+                  else t.tz_convert(tz))
+    return events
+
+
 def long_term(acquired: pd.Timestamp, sold: pd.Timestamp) -> bool:
-    return sold > acquired + pd.DateOffset(years=1)
+    """Held more than one year: sold after the one-year anniversary date of the purchase (IRS Pub. 544)."""
+    return sold.normalize() > (acquired.tz_convert(sold.tz) if acquired.tzinfo and sold.tzinfo else acquired).normalize() + pd.DateOffset(years=1)
 
 
 def compute(events: list[Event], method: str = "FIFO", per_account: bool = True):
@@ -2072,11 +2096,23 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
                 st.rerun()
 
     st.subheader("2. Your report")
-    c1, c2 = st.columns(2)
+    c1, c2, c3 = st.columns(3)
     method = METHODS[c1.selectbox("Cost-basis method", list(METHODS), key="tax_method",
                                   help="FIFO is the IRS default if you don't pick specific coins. HIFO usually "
                                        "gives the lowest gains, but you need records that identify which coins you sold. "
                                        "Use the same method your exchange reports, and keep it consistent.")]
+    try:
+        _here = str(st.context.timezone or "")
+    except Exception:
+        _here = ""
+    _zones = dict(TIME_ZONES)
+    if _here and _here not in _zones:
+        _zones = {_here: _here.replace("_", " ") + " (this computer)", **_zones}
+    _keys = list(_zones)
+    tz = c3.selectbox("Your time zone", _keys, format_func=lambda z: _zones[z], key="tax_tz",
+                      index=_keys.index(_here) if _here in _keys else _keys.index("America/New_York"),
+                      help="Exchange files are mostly in UTC. A sale late on Dec 31 belongs to the tax year in "
+                           "your own time zone, so dates on your forms use this zone.")
     per_acc = c2.toggle("Track cost basis per exchange", value=True, key="tax_per_acc",
                         help="Since 2025 the IRS expects cost basis to be tracked wallet by wallet (each exchange "
                              "account separately). Turn off only for years before 2025 if you used one pool.")
@@ -2099,7 +2135,7 @@ def render(plan: str = "free", plans: dict | None = None, logged_in: bool = True
         st.caption(DISCLAIMER)
         return
 
-    events = all_events([p for _, p in parsed])
+    events = to_time_zone(all_events([p for _, p in parsed]), tz)
     for name, p in parsed:
         n_sk = sum(p.skipped.values())
         st.caption(f"✓ **{name}** read as **{p.source}**: "
