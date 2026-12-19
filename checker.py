@@ -30,6 +30,25 @@ import attribution
 st.set_page_config(page_title="Strategy Checker — test before you trade", page_icon="🧪", layout="centered")
 attribution.capture()   # remember ?src=reddit etc. through sign-in, for Stripe
 
+# Visitors don't need Streamlit Cloud's developer icons (GitHub, Fork) in the top bar.
+st.markdown("<style>[data-testid='stToolbarActions'],[data-testid='stAppDeployButton'],.stAppDeployButton"
+            "{display:none!important}</style>", unsafe_allow_html=True)
+if (str(st.query_params.get("tool", "")).lower() == "tax"
+        or str(st.query_params.get("state", "")).startswith("cb.")):
+    # Coming from getgaingauge.com: same menu as the website, so people can always get back.
+    st.markdown(
+        "<style>.ggnav{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;background:#0E3B2E;"
+        "border-radius:14px;padding:10px 16px;margin:-8px 0 14px}.ggnav a{color:#fff!important;"
+        "text-decoration:none!important;font-weight:600;font-size:15px}.ggnav a:hover{color:#C8F169!important}"
+        ".ggnav .ggb{font-weight:800;font-size:17px;margin-right:auto}.ggnav .ggb span{color:#C8F169}</style>"
+        "<nav class='ggnav' aria-label='GainGauge'>"
+        "<a class='ggb' href='https://getgaingauge.com/' target='_top'>Gain<span>Gauge</span></a>"
+        "<a href='https://getgaingauge.com/report.html' target='_top'>New report</a>"
+        "<a href='https://getgaingauge.com/#pricing' target='_top'>Pricing</a>"
+        "<a href='https://getgaingauge.com/#faq' target='_top'>Help</a>"
+        "<a href='https://getgaingauge.com/' target='_top'>← Back to site</a></nav>",
+        unsafe_allow_html=True)
+
 PLANS = {
     "free":    {"name": "Free",    "price": "$0",         "days": 30,   "trades": False, "luck": False, "csv": False},
     "starter": {"name": "Starter", "price": "$5/month",   "days": 365,  "trades": True,  "luck": False, "csv": False},
